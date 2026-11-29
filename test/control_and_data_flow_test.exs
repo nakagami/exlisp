@@ -1,6 +1,24 @@
 defmodule ExLisp.ControlAndDataFlowTest do
   use ExUnit.Case, async: false
 
+  test "defconstant is recognized as a constant binding" do
+    assert ExLisp.eval("""
+           (progn
+             (defconstant ansi-probe-constant 17 "constant documentation")
+             (list (constantp 'ansi-probe-constant)
+                   (documentation 'ansi-probe-constant 'variable)))
+           """) == [:t, "constant documentation"]
+  end
+
+  test "typecase predicates do not signal for unrelated values" do
+    assert ExLisp.eval("""
+           (typecase 42
+             (standard-char :bad)
+             (generic-function :bad)
+             (otherwise :good))
+           """) == :good
+  end
+
   test "destructuring-bind with nested lists and patterns" do
     assert ExLisp.eval("(destructuring-bind (a b c) '(1 2 3) (+ a b c))") == 6
 

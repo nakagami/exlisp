@@ -348,8 +348,10 @@ defmodule ExLisp.Type do
   defp do_typep(val, :character), do: match?(%ExLisp.Character{}, val)
   defp do_typep(val, :base_char), do: match?(%ExLisp.Character{}, val)
 
-  defp do_typep(val, :standard_char),
+  defp do_typep(%ExLisp.Character{} = val, :standard_char),
     do: ExLisp.Builtins.standard_char_p(val) == :t
+
+  defp do_typep(_val, :standard_char), do: false
 
   defp do_typep(_val, :extended_char), do: false
 
@@ -502,7 +504,8 @@ defmodule ExLisp.Type do
   defp do_typep(val, type) when type in [:generic_function, :standard_generic_function] do
     case val do
       %ExLisp.Closure{name: name} -> ExLisp.CLOS.generic_function_p(name) == :t
-      _ -> ExLisp.CLOS.generic_function_p(val) == :t
+      name when is_atom(name) -> ExLisp.CLOS.generic_function_p(name) == :t
+      _ -> false
     end
   end
 

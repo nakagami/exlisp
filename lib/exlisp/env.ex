@@ -92,6 +92,7 @@ defmodule ExLisp.Env do
     for {{tag, _} = key, _} <- :persistent_term.get(),
         tag in [
           :exlisp_var,
+          :exlisp_constant,
           :exlisp_fun,
           :exlisp_macro,
           :exlisp_fun_ast,
@@ -199,6 +200,15 @@ defmodule ExLisp.Env do
     var_name = normalize_name(name)
     key = {:exlisp_var, var_name}
     :persistent_term.put(key, value)
+    var_name
+  end
+
+  @doc """
+  Sets a variable and records it as a named constant.
+  """
+  def put_constant(name, value) do
+    var_name = put_var(name, value)
+    :persistent_term.put({:exlisp_constant, var_name}, true)
     var_name
   end
 
@@ -1507,8 +1517,12 @@ defmodule ExLisp.Env do
   defp has_constant_var?(name) do
     normalized = normalize_name(name)
     text = Atom.to_string(normalized)
+    registered? = :persistent_term.get({:exlisp_constant, normalized}, false)
 
     case normalized do
+      _ when registered? ->
+        true
+
       n when n in [:pi, :t, nil, :internal_time_units_per_second] ->
         true
 

@@ -698,7 +698,13 @@ defmodule ExLisp.Evaluator do
 
             if doc_str, do: Builtins.set_documentation(var_sym, :variable, doc_str)
             val = eval(val_node, env) |> Builtins.unwrap_mv_primary()
-            Env.put_var(var_sym, val)
+
+            if op in [:defconstant, :_cl_defconstant_] do
+              Env.put_constant(var_sym, val)
+            else
+              Env.put_var(var_sym, val)
+            end
+
             if op in [:defparameter, :_cl_defparameter_], do: Env.proclaim_special(var_sym)
             var_sym
 

@@ -674,7 +674,7 @@ defmodule LispBeam do
         compile_defvar(args, local_env)
 
       :defconstant ->
-        compile_defparameter(args, local_env)
+        compile_defconstant(args, local_env)
 
       :defun ->
         compile_defun(args, local_env)
@@ -6239,6 +6239,42 @@ defmodule LispBeam do
 
     {:call, 1, {:remote, 1, {:atom, 1, ExLisp.Env}, {:atom, 1, :put_var}},
      [{:atom, 1, var_name}, {:atom, 1, nil}]}
+  end
+
+  def compile_defconstant([var_node, val_node | rest], local_env) do
+    var_name = extract_symbol_name(var_node)
+
+    put_constant =
+      {:call, 1, {:remote, 1, {:atom, 1, ExLisp.Env}, {:atom, 1, :put_constant}},
+       [{:atom, 1, var_name}, compile_expr(val_node, local_env)]}
+
+    case rest do
+      [doc | _] ->
+        case extract_docstring(doc) do
+          nil ->
+            put_constant
+
+          doc_str ->
+            {:block, 1,
+             [
+               {:call, 1,
+                {:remote, 1, {:atom, 1, ExLisp.Builtins}, {:atom, 1, :set_documentation}},
+                [
+                  {:atom, 1, var_name},
+                  {:atom, 1, :variable},
+                  {:bin, 1,
+                   [
+                     {:bin_element, 1, {:string, 1, :erlang.binary_to_list(doc_str)}, :default,
+                      :default}
+                   ]}
+                ]},
+               put_constant
+             ]}
+        end
+
+      [] ->
+        put_constant
+    end
   end
 
   def compile_defvar([var_node], _local_env) do
