@@ -1848,7 +1848,7 @@ defmodule ExLisp.Builtins do
   def eq({:__keyword__, x}, {:__keyword__, y}), do: eq(x, y)
   def eq({:__keyword__, x}, y), do: eq(x, y)
   def eq(x, {:__keyword__, y}), do: eq(x, y)
-  def eq(x, y) when is_binary(x) and is_binary(y), do: (x === y) |> lisp_bool()
+  def eq(x, y) when is_binary(x) and is_binary(y), do: :erts_debug.same(x, y) |> lisp_bool()
 
   def eq(%ExLisp.Symbol{id: xid, name: name}, %ExLisp.Symbol{id: yid, name: name}),
     do: (xid != nil and xid == yid) |> lisp_bool()
@@ -1868,7 +1868,7 @@ defmodule ExLisp.Builtins do
   def eqt(x, y), do: eq(x, y)
 
   def eql(x, y) when x in [nil, [], nil] and y in [nil, [], nil], do: :t
-  def eql(x, y) when is_binary(x) and is_binary(y), do: (x === y) |> lisp_bool()
+  def eql(x, y) when is_binary(x) and is_binary(y), do: :erts_debug.same(x, y) |> lisp_bool()
   def eql({:__keyword__, value}, other), do: eql(value, other)
   def eql(other, {:__keyword__, value}), do: eql(other, value)
 

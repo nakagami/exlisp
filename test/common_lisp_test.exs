@@ -368,6 +368,8 @@ defmodule CommonLispTest do
       assert ExLisp.eval("(equal \"abc\" \"abc\")") == :t
       assert ExLisp.eval("(eql 42 42)") == :t
       assert ExLisp.eval("(eq 'a 'a)") == :t
+      assert ExLisp.eval("(eq (copy-seq \"fresh\") (copy-seq \"fresh\"))") == nil
+      assert ExLisp.eval("(eql (string-downcase \"FRESH\") (string-downcase \"FRESH\"))") == nil
       assert ExLisp.eval("(equal #(1 2 3) #(1 2 3))") == nil
       assert ExLisp.eval("(equalp \"ABC\" \"abc\")") == :t
       assert ExLisp.eval("(equalp #\\A #\\a)") == :t
