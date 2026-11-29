@@ -4,7 +4,7 @@ defmodule ExLisp.MutableCons do
   @table :exlisp_mutable_cons_table
   @owner :exlisp_mutable_cons_owner
   @active_key :exlisp_mutable_cons_active
-  @mapping_key :exlisp_mutable_cons_mappings
+  @mapping_key :exlisp_mutable_cons_mapping_index
 
   def ensure_table do
     case :ets.whereis(@table) do
@@ -111,7 +111,8 @@ defmodule ExLisp.MutableCons do
   end
 
   defp find_replacement(scope, value) do
-    mappings = Process.get({@mapping_key, scope}, [])
+    index = Process.get({@mapping_key, scope}, %{})
+    mappings = Map.get(index, identity_bucket(value), [])
 
     case Enum.find(mappings, fn {original, _replacement} ->
            :erts_debug.same(original, value)
@@ -240,14 +241,20 @@ defmodule ExLisp.MutableCons do
   end
 
   defp cache_mapping(scope, original, replacement) do
+    key = {@mapping_key, scope}
+    index = Process.get(key, %{})
+    bucket = identity_bucket(original)
+
     mappings =
-      Process.get({@mapping_key, scope}, [])
+      Map.get(index, bucket, [])
       |> Enum.reject(fn {candidate, _existing} ->
         :erts_debug.same(candidate, original)
       end)
 
-    Process.put({@mapping_key, scope}, [{original, replacement} | mappings])
+    Process.put(key, Map.put(index, bucket, [{original, replacement} | mappings]))
   end
+
+  defp identity_bucket(value), do: :erlang.phash2(value)
 
   defp mark_active(scope) do
     Process.put({@active_key, scope}, true)
