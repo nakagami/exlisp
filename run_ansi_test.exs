@@ -48,6 +48,7 @@ suites = [
   {"GET-SETF-EXPANSION", "data-and-control-flow/get-setf-expansion.lsp"},
   {"PSETF", "data-and-control-flow/psetf.lsp"},
   {"PSETQ", "data-and-control-flow/psetq.lsp"},
+  {"PLACES", "data-and-control-flow/places.lsp"},
   {"ROTATEF", "data-and-control-flow/rotatef.lsp"},
   {"SHIFTF", "data-and-control-flow/shiftf.lsp"},
   {"CATCH", "data-and-control-flow/catch.lsp"},

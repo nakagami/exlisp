@@ -2233,6 +2233,12 @@ defmodule ExLisp.Evaluator do
         op = LispBeam.extract_op_name(op_node)
 
         cond do
+          op in [:the, :_cl_the_] ->
+            get_setf_expansion(List.last(place_args), env)
+
+          op in [:apply, :_cl_apply_] ->
+            apply_setf_expansion(place_args, env)
+
           is_cxr?(op) ->
             expanded = expand_cxr_place(op, place_args, pos)
             get_setf_expansion(expanded, env)
@@ -2570,6 +2576,9 @@ defmodule ExLisp.Evaluator do
 
           true ->
             cond do
+              Env.has_setf_expander?(op) ->
+                runtime_setf_expansion(op, place_args, place, env)
+
               Map.has_key?(env, {:macro, op}) ->
                 macro_fun = Map.get(env, {:macro, op})
                 expanded = apply_macro(macro_fun, place_args, place)
@@ -2579,9 +2588,6 @@ defmodule ExLisp.Evaluator do
                 macro_fun = Env.get_macro(op)
                 expanded = apply_macro(macro_fun, place_args, place)
                 get_setf_expansion(expanded, env)
-
-              Env.has_setf_expander?(op) ->
-                runtime_setf_expansion(op, place_args, place, env)
 
               true ->
                 getter = fn -> eval(place, env) end
@@ -2688,6 +2694,46 @@ defmodule ExLisp.Evaluator do
     end
   end
 
+  defp apply_setf_expansion([function_node | argument_nodes], env) do
+    operation =
+      case function_node do
+        {:list, _, [{:id, _, [operator]}, name]} when operator in ["function", "FUNCTION"] ->
+          LispBeam.extract_symbol_name(name)
+
+        {:list, _, [{:id, _, [operator]}, name]} when operator in ["quote", "QUOTE"] ->
+          LispBeam.extract_symbol_name(name)
+
+        {:id, _, _} = symbol ->
+          LispBeam.extract_symbol_name(symbol)
+
+        _ ->
+          nil
+      end
+
+    if is_nil(operation) or argument_nodes == [] do
+      raise RuntimeError, "apply place requires a named accessor"
+    end
+
+    evaluated =
+      Enum.map(argument_nodes, fn node ->
+        eval(node, env) |> Builtins.unwrap_mv_primary()
+      end)
+
+    [last | prefix_reversed] = Enum.reverse(evaluated)
+
+    spread =
+      if last in [nil, []] or is_list(last),
+        do: last || [],
+        else: raise(ArgumentError, "apply final argument is not a list")
+
+    arguments = Enum.reverse(prefix_reversed) ++ spread
+    op_node = {:id, 1, [Atom.to_string(operation)]}
+    literal_args = Enum.map(arguments, &{:lit, 1, &1})
+    get_setf_expansion({:list, 1, [op_node | literal_args]}, env)
+  end
+
+  defp apply_setf_expansion(_, _env), do: raise(RuntimeError, "invalid apply place")
+
   defp propagatable_setf_setter({:id, _, _} = place, env) do
     {_getter, setter} = get_setf_expansion(place, env)
     setter
@@ -2788,7 +2834,7 @@ defmodule ExLisp.Evaluator do
             Env.set_var(var_sym, unwrapped)
         end
 
-        val
+        Builtins.unwrap_mv_primary(val)
     end
   end
 
@@ -2809,7 +2855,7 @@ defmodule ExLisp.Evaluator do
             Env.set_var(var_sym, unwrapped)
         end
 
-        val
+        Builtins.unwrap_mv_primary(val)
     end
   end
 
@@ -2827,8 +2873,10 @@ defmodule ExLisp.Evaluator do
     case place do
       {:list, _pos, [op_node | _]} ->
         if setf_values_place?(op_node) do
+          {_getter, setter} = prepare_setf_expansion(place, env)
           val = eval(val_node, env)
-          do_eval_setf_place(place, val, env)
+          invoke_setf_setter(setter, val, Builtins.unwrap_mv_primary(val))
+          val
         else
           {_getter, setter} = get_setf_expansion(place, env)
           val = eval(val_node, env)

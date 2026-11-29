@@ -48,6 +48,21 @@ defmodule ExLisp.ControlAndDataFlowTest do
            """) == [1, 2, 1, 3, 1]
   end
 
+  test "setf supports values, the, and apply places" do
+    assert ExLisp.eval("""
+           (let ((left nil) (right nil))
+             (setf (values left right) (values 1 2))
+             (list left right))
+           """) == [1, 2]
+
+    assert ExLisp.eval("""
+           (let ((items (vector 0 0)))
+             (setf (the integer (aref items 0)) 7)
+             (setf (apply #'aref items '(1)) 8)
+             (list (aref items 0) (aref items 1)))
+           """) == [7, 8]
+  end
+
   test "destructuring-bind with nested lists and patterns" do
     assert ExLisp.eval("(destructuring-bind (a b c) '(1 2 3) (+ a b c))") == 6
 
