@@ -63,6 +63,20 @@ defmodule ExLisp.ControlAndDataFlowTest do
            """) == [7, 8]
   end
 
+  test "constantp recognizes self-evaluating runtime objects" do
+    assert ExLisp.eval("(constantp (make-array 2))") == :t
+    assert ExLisp.eval("(constantp *standard-input*)") == :t
+  end
+
+  test "macro expansion uses the primary expansion value" do
+    assert ExLisp.eval("""
+           (progn
+             (defmacro primary-value-macro ()
+               (values t :ignored))
+             (primary-value-macro))
+           """) == :t
+  end
+
   test "destructuring-bind with nested lists and patterns" do
     assert ExLisp.eval("(destructuring-bind (a b c) '(1 2 3) (+ a b c))") == 6
 

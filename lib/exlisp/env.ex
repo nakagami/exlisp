@@ -1455,6 +1455,9 @@ defmodule ExLisp.Env do
         match?({:atom, _, _}, value) ->
           true
 
+        ExLisp.Stream.streamp(value) == :t ->
+          true
+
         quoted_form?(value) ->
           true
 
@@ -1465,6 +1468,9 @@ defmodule ExLisp.Env do
         match?({:id, _, _}, value) ->
           normalized = normalize_name(value)
           environment_constant?(environment, normalized) or has_constant_var?(normalized)
+
+        not is_list(value) ->
+          true
 
         true ->
           false

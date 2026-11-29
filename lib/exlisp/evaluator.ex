@@ -1627,6 +1627,7 @@ defmodule ExLisp.Evaluator do
             _ ->
               raise "Invalid macro function: #{inspect(macro_fun)}"
           end
+          |> Builtins.unwrap_mv_primary()
 
         expanded_ast = ExLisp.Macro.lisp_data_to_ast(expanded_data)
         :erlang.put(cache_key, expanded_ast)

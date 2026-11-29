@@ -97,6 +97,7 @@ suites = [
   {"DEFINE-SYMBOL-MACRO", "eval-and-compile/define-symbol-macro.lsp"},
   {"OPTIMIZE", "eval-and-compile/optimize.lsp"},
   {"SPECIAL", "eval-and-compile/special.lsp"},
+  {"CONSTANTP", "eval-and-compile/constantp.lsp"},
   {"IGNORE", "eval-and-compile/ignore.lsp"},
   {"APPLY", "data-and-control-flow/apply.lsp"},
   {"ACONS", "cons/acons.lsp"},
