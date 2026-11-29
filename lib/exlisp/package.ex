@@ -23,6 +23,7 @@ defmodule ExLisp.Package do
   @table :lisp_packages_table
   @revision_key :exlisp_package_revision
   @home_count_cache_key :exlisp_symbol_home_count_cache
+  @iterator_entries_cache_key :exlisp_package_iterator_entries_cache
   @missing_cl_exports [
     "**",
     "***",
@@ -1750,12 +1751,25 @@ defmodule ExLisp.Package do
       |> Enum.flat_map(&iterator_types/1)
       |> Enum.uniq()
 
-    Enum.flat_map(packages, fn package ->
-      Enum.flat_map([:internal, :external, :inherited], fn type ->
-        if type in types, do: symbols_for_type(package, type), else: []
-      end)
-    end)
-    |> Enum.uniq_by(fn {symbol, _status, package} -> {package.name, symbol} end)
+    revision = :persistent_term.get(@revision_key, 0)
+    cache_key = {revision, Enum.map(packages, & &1.name), types}
+
+    case Process.get(@iterator_entries_cache_key) do
+      {^cache_key, entries} ->
+        entries
+
+      _ ->
+        entries =
+          Enum.flat_map(packages, fn package ->
+            Enum.flat_map([:internal, :external, :inherited], fn type ->
+              if type in types, do: symbols_for_type(package, type), else: []
+            end)
+          end)
+          |> Enum.uniq_by(fn {symbol, _status, package} -> {package.name, symbol} end)
+
+        Process.put(@iterator_entries_cache_key, {cache_key, entries})
+        entries
+    end
   end
 
   defp refresh_package(%__MODULE__{name: name}), do: find_package!(name)
