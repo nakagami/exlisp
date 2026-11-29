@@ -2886,16 +2886,16 @@ defmodule ExLisp.Builtins do
         not truthy?(invoke_fn(pred, [item, candidate]))
 
       :eq ->
-        eq(item, candidate) == :t
+        eq(unwrap_mv_primary(item), unwrap_mv_primary(candidate)) == :t
 
       :eql ->
-        eql(item, candidate) == :t
+        eql(unwrap_mv_primary(item), unwrap_mv_primary(candidate)) == :t
 
       :equal ->
-        equal(item, candidate) == :t
+        equal(unwrap_mv_primary(item), unwrap_mv_primary(candidate)) == :t
 
       :equalp ->
-        equalp(item, candidate) == :t
+        equalp(unwrap_mv_primary(item), unwrap_mv_primary(candidate)) == :t
 
       %ExLisp.Closure{name: name} when name in [:eq, :eql, :equal, :equalp] ->
         test_match?(name, item, candidate)
