@@ -34,6 +34,16 @@ defmodule ExLisp.Env do
     atom
   end
 
+  def unregister_keywords(names) do
+    ensure_table(@keywords_table)
+
+    Enum.each(names, fn name ->
+      :ets.delete(@keywords_table, normalize_name(name))
+    end)
+
+    :ok
+  end
+
   def keyword?(atom) when is_atom(atom) do
     if atom in [nil, true, false, :t] do
       false

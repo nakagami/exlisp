@@ -3,6 +3,17 @@ defmodule ExLisp.LispParserTest do
   alias ExLisp.LispParser
 
   describe "tokenize/1" do
+    test "pipe-escaped numeric symbols remain distinct from keywords" do
+      symbol = ExLisp.eval("(quote |1234|)")
+      keyword = ExLisp.eval(":|1234|")
+
+      assert symbol != keyword
+      refute ExLisp.Env.keyword?(symbol)
+      assert ExLisp.eval("(typep :|1234| (quote keyword))") == :t
+      assert ExLisp.Type.typep(symbol, :symbol)
+      assert keyword == :"1234"
+    end
+
     test "tokenizes integer and float numbers" do
       assert {:ok, [{:int, 1, 42}]} = LispParser.tokenize("42")
       assert {:ok, [{:int, 1, -10}]} = LispParser.tokenize("-10")

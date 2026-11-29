@@ -743,6 +743,7 @@ total_failed =
     suite_started_at = System.monotonic_time(:millisecond)
     IO.puts("Loading #{name} (#{full_path})...")
     ExLisp.MutableCons.reset()
+    ExLisp.Env.unregister_keywords(ExLisp.Env.get_var(:"*keywords*"))
     ExLisp.eval("(reset-test-stats)")
     ExLisp.Package.set_current_package("CL-TEST")
 

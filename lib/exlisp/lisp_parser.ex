@@ -202,11 +202,21 @@ defmodule ExLisp.LispParser do
   defp tokenize_chars([?| | rest], line, acc) do
     {sym_str, rem} = read_pipe_symbol_chars(rest, [])
 
+    numeric_symbol? =
+      case Integer.parse(sym_str) do
+        {_value, ""} -> true
+        _ -> false
+      end
+
     sym_atom =
-      if sym_str == String.upcase(sym_str) do
-        sym_str |> String.downcase() |> String.replace("-", "_") |> String.to_atom()
-      else
+      if numeric_symbol? do
         String.to_atom("|#{sym_str}|")
+      else
+        if sym_str == String.upcase(sym_str) do
+          sym_str |> String.downcase() |> String.replace("-", "_") |> String.to_atom()
+        else
+          String.to_atom("|#{sym_str}|")
+        end
       end
 
     tokenize_chars(rem, line, [{:symbol, line, sym_atom} | acc])
