@@ -1899,18 +1899,8 @@ defmodule ExLisp.Builtins do
   def case_eql(x, y) when is_list(x) and is_list(y), do: equal(x, y)
   def case_eql(x, y), do: eql(x, y)
 
-  def equal([:vector | elems1], [:vector | elems2]), do: equal(elems1, elems2)
-
   def equal(%ExLisp.Package{id: xid, name: x}, %ExLisp.Package{id: yid, name: y}),
     do: ((xid != nil and xid == yid) or x == y) |> lisp_bool()
-
-  def equal([:vector | elems], {:array, [_], _} = y) do
-    equal(elems, seq_to_list(y))
-  end
-
-  def equal({:array, [_], _} = x, [:vector | elems]) do
-    equal(seq_to_list(x), elems)
-  end
 
   def equal([h1 | t1], [h2 | t2]) do
     if equal(h1, h2) == :t do
@@ -1935,31 +1925,15 @@ defmodule ExLisp.Builtins do
   end
 
   def equal(x, {:array, [_], _} = y) when is_binary(x) do
-    (x == to_string_val(y)) |> lisp_bool()
+    equal_string_or_bit_vector(x, y)
   end
 
   def equal({:array, [_], _} = x, y) when is_binary(y) do
-    (to_string_val(x) == y) |> lisp_bool()
+    equal_string_or_bit_vector(x, y)
   end
 
   def equal({:array, [_], _} = x, {:array, [_], _} = y) do
-    if length(x) == length(y) do
-      l1 = seq_to_list(x)
-      l2 = seq_to_list(y)
-      equal(l1, l2)
-    else
-      nil
-    end
-  end
-
-  def equal({:array, _, _} = x, {:array, _, _} = y) do
-    if array_dimensions(x) == array_dimensions(y) do
-      l1 = seq_to_list(x)
-      l2 = seq_to_list(y)
-      equal(l1, l2)
-    else
-      nil
-    end
+    equal_string_or_bit_vector(x, y)
   end
 
   def equal(x, y), do: (x == y) |> lisp_bool()
@@ -1973,6 +1947,28 @@ defmodule ExLisp.Builtins do
     do: ((xid != nil and xid == yid) or x == y) |> lisp_bool()
 
   def equalp(x, y) when x in [nil, [], nil] and y in [nil, [], nil], do: :t
+
+  def equalp({:struct, name, x_tid}, {:struct, name, y_tid}) do
+    x_slots = :ets.tab2list(x_tid) |> Enum.into(%{})
+    y_slots = :ets.tab2list(y_tid) |> Enum.into(%{})
+
+    if Map.keys(x_slots) |> MapSet.new() == Map.keys(y_slots) |> MapSet.new() do
+      Enum.all?(x_slots, fn {slot, value} ->
+        Map.fetch(y_slots, slot)
+        |> case do
+          {:ok, other} -> equalp(value, other) == :t
+          :error -> false
+        end
+      end)
+      |> lisp_bool()
+    else
+      nil
+    end
+  end
+
+  def equalp({:hash_table, x_test, x_tid}, {:hash_table, y_test, y_tid}) do
+    equalp_hash_tables(x_test, x_tid, y_test, y_tid)
+  end
 
   def equalp(%ExLisp.Ratio{} = x, %ExLisp.Ratio{} = y) do
     (x == y) |> lisp_bool()
@@ -2060,6 +2056,131 @@ defmodule ExLisp.Builtins do
   end
 
   def equalp(x, y), do: (x == y) |> lisp_bool()
+
+  defp equal_string_or_bit_vector(x, y) do
+    cond do
+      x == y ->
+        :t
+
+      equal_character_sequence?(x, y) or equal_bit_vector?(x, y) ->
+        equal_sequence_items(seq_to_list(x), seq_to_list(y))
+
+      true ->
+        nil
+    end
+  end
+
+  defp equal_sequence_items(x, y) do
+    if Kernel.length(x) == Kernel.length(y) do
+      Enum.zip(x, y)
+      |> Enum.all?(fn {a, b} -> equal(a, b) == :t end)
+      |> lisp_bool()
+    else
+      nil
+    end
+  end
+
+  defp equal_character_sequence?(x, y), do: character_sequence?(x) and character_sequence?(y)
+  defp equal_bit_vector?(x, y), do: bit_vector_sequence?(x) and bit_vector_sequence?(y)
+
+  defp character_sequence?(value) when is_binary(value), do: true
+
+  defp character_sequence?({:array, [_], tid}) do
+    case :ets.lookup(tid, :__meta__) do
+      [{:__meta__, meta}] ->
+        normalize_type_spec(Map.get(meta, :element_type, :t)) in [
+          :character,
+          :base_char,
+          :standard_char,
+          :extended_char,
+          nil
+        ]
+
+      _ ->
+        false
+    end
+  end
+
+  defp character_sequence?(_), do: false
+
+  defp bit_vector_sequence?({:array, [_], tid}) do
+    case :ets.lookup(tid, :__meta__) do
+      [{:__meta__, meta}] ->
+        normalize_type_spec(Map.get(meta, :element_type, :t)) in [
+          :bit,
+          :unsigned_byte_1,
+          [0, 1],
+          [:integer, 0, 1]
+        ]
+
+      _ ->
+        false
+    end
+  end
+
+  defp bit_vector_sequence?(_), do: false
+
+  defp equalp_hash_tables(x_test, x_tid, y_test, y_tid) do
+    with true <- hash_tests_equal?(x_test, y_test),
+         x_entries = :ets.tab2list(x_tid),
+         y_entries = :ets.tab2list(y_tid),
+         true <- Kernel.length(x_entries) == Kernel.length(y_entries),
+         true <- equalp_hash_entries?(x_entries, y_entries, y_test) do
+      :t
+    else
+      _ -> nil
+    end
+  end
+
+  defp equalp_hash_entries?([], [], _test), do: true
+
+  defp equalp_hash_entries?([{key, value} | rest], candidates, test) do
+    case Enum.find_index(candidates, fn {other_key, other_value} ->
+           hash_key_equal?(test, key, other_key) and equalp(value, other_value) == :t
+         end) do
+      nil ->
+        false
+
+      index ->
+        equalp_hash_entries?(rest, List.delete_at(candidates, index), test)
+    end
+  end
+
+  defp equalp_hash_entries?(_, _, _), do: false
+
+  defp hash_tests_equal?(left, right) do
+    normalized_left = normalize_hash_test(left)
+    normalized_right = normalize_hash_test(right)
+    normalized_left != nil and normalized_left == normalized_right
+  end
+
+  defp normalize_hash_test(test) when is_atom(test) do
+    name =
+      test |> Atom.to_string() |> String.replace_prefix("_cl_", "") |> String.trim_trailing("_")
+
+    name in ["eq", "eql", "equal", "equalp"] && String.to_atom(name)
+  end
+
+  defp normalize_hash_test(%ExLisp.Closure{name: name}), do: normalize_hash_test(name)
+
+  defp normalize_hash_test(fun) when is_function(fun) do
+    case :erlang.fun_info(fun, :name) do
+      {:name, name} -> normalize_hash_test(name)
+      _ -> nil
+    end
+  end
+
+  defp normalize_hash_test(_), do: nil
+
+  defp hash_key_equal?(test, left, right) do
+    case test |> normalize_hash_test() do
+      :eq -> eq(left, right) == :t
+      :eql -> eql(left, right) == :t
+      :equal -> equal(left, right) == :t
+      :equalp -> equalp(left, right) == :t
+      _ -> false
+    end
+  end
 
   def atom(x) do
     !(is_list(x) and x != []) |> lisp_bool()

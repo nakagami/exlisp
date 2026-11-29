@@ -368,6 +368,7 @@ defmodule CommonLispTest do
       assert ExLisp.eval("(equal \"abc\" \"abc\")") == :t
       assert ExLisp.eval("(eql 42 42)") == :t
       assert ExLisp.eval("(eq 'a 'a)") == :t
+      assert ExLisp.eval("(equal #(1 2 3) #(1 2 3))") == nil
       assert ExLisp.eval("(equalp \"ABC\" \"abc\")") == :t
       assert ExLisp.eval("(equalp #\\A #\\a)") == :t
 
@@ -375,6 +376,21 @@ defmodule CommonLispTest do
              (let* ((source (make-array 3 :initial-contents "AbC" :element-type 'base-char))
                     (view (make-array 3 :displaced-to source :displaced-index-offset 0)))
                (equalp "abc" view))
+             """) == :t
+
+      assert ExLisp.eval("""
+             (progn
+               (defstruct equality-record a b)
+               (equalp (make-equality-record :a 1 :b #\\a)
+                 (make-equality-record :a 1.0 :b #\\A)))
+             """) == :t
+
+      assert ExLisp.eval("""
+             (let ((left (make-hash-table :test #'equalp))
+                  (right (make-hash-table :test 'equalp)))
+              (setf (gethash #\\a left) "lower")
+              (setf (gethash #\\A right) "LOWER")
+              (equalp left right))
              """) == :t
     end
 

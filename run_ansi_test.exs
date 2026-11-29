@@ -46,6 +46,8 @@ suites = [
   {"IDENTITY", "data-and-control-flow/identity.lsp"},
   {"CONSTANTLY", "data-and-control-flow/constantly.lsp"},
   {"COMPLEMENT", "data-and-control-flow/complement.lsp"},
+  {"EQUAL", "data-and-control-flow/equal.lsp"},
+  {"EQUALP", "data-and-control-flow/equalp.lsp"},
   {"EVERY", "data-and-control-flow/every.lsp"},
   {"SOME", "data-and-control-flow/some.lsp"},
   {"NOTANY", "data-and-control-flow/notany.lsp"},
