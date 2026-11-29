@@ -1848,7 +1848,7 @@ defmodule ExLisp.Builtins do
   def eq({:__keyword__, x}, {:__keyword__, y}), do: eq(x, y)
   def eq({:__keyword__, x}, y), do: eq(x, y)
   def eq(x, {:__keyword__, y}), do: eq(x, y)
-  def eq(x, y) when is_binary(x) and is_binary(y), do: :erts_debug.same(x, y) |> lisp_bool()
+  def eq(x, y) when is_binary(x) and is_binary(y), do: (x === y) |> lisp_bool()
 
   def eq(%ExLisp.Symbol{id: xid, name: name}, %ExLisp.Symbol{id: yid, name: name}),
     do: (xid != nil and xid == yid) |> lisp_bool()
@@ -1868,7 +1868,7 @@ defmodule ExLisp.Builtins do
   def eqt(x, y), do: eq(x, y)
 
   def eql(x, y) when x in [nil, [], nil] and y in [nil, [], nil], do: :t
-  def eql(x, y) when is_binary(x) and is_binary(y), do: :erts_debug.same(x, y) |> lisp_bool()
+  def eql(x, y) when is_binary(x) and is_binary(y), do: (x === y) |> lisp_bool()
   def eql({:__keyword__, value}, other), do: eql(value, other)
   def eql(other, {:__keyword__, value}), do: eql(other, value)
 
@@ -1936,6 +1936,7 @@ defmodule ExLisp.Builtins do
     equal_string_or_bit_vector(x, y)
   end
 
+  def equal(x, y) when is_number(x) and is_number(y), do: eql(x, y)
   def equal(x, y), do: (x == y) |> lisp_bool()
   def equalt(x, y), do: equal(x, y)
 
@@ -2174,13 +2175,37 @@ defmodule ExLisp.Builtins do
 
   defp hash_key_equal?(test, left, right) do
     case test |> normalize_hash_test() do
-      :eq -> eq(left, right) == :t
-      :eql -> eql(left, right) == :t
-      :equal -> equal(left, right) == :t
-      :equalp -> equalp(left, right) == :t
-      _ -> false
+      :eq ->
+        hash_identity_equal?(left, right)
+
+      :eql ->
+        hash_eql_equal?(left, right)
+
+      :equal ->
+        equal(left, right) == :t
+
+      :equalp ->
+        equalp(left, right) == :t
+
+      _ ->
+        false
     end
   end
+
+  defp hash_identity_equal?(left, right) when is_float(left) and is_float(right),
+    do: exact_number_equal?(left, right)
+
+  defp hash_identity_equal?(left, right), do: eq(left, right) == :t
+
+  defp hash_eql_equal?(left, right) when is_number(left) and is_number(right),
+    do: exact_number_equal?(left, right) and is_float(left) == is_float(right)
+
+  defp hash_eql_equal?(left, right), do: eql(left, right) == :t
+
+  defp exact_number_equal?(left, right) when is_float(left) and is_float(right),
+    do: :erlang.term_to_binary(left) == :erlang.term_to_binary(right)
+
+  defp exact_number_equal?(left, right), do: left === right
 
   def atom(x) do
     !(is_list(x) and x != []) |> lisp_bool()
@@ -7323,20 +7348,36 @@ defmodule ExLisp.Builtins do
 
   # --- Hash tables ---
 
+  defp normalize_hash_test_or_error(test) do
+    case normalize_hash_test(test) do
+      name when name in [:eq, :eql, :equal, :equalp] -> name
+      _ -> raise ArgumentError, "invalid hash table test: #{inspect(test)}"
+    end
+  end
+
+  defp find_hash_entry(tid, test, key) do
+    :ets.tab2list(tid)
+    |> Enum.find_value(:error, fn {stored_key, value} ->
+      if hash_key_equal?(test, stored_key, key) do
+        {:ok, stored_key, value}
+      end
+    end)
+  end
+
   def make_hash_table(args \\ []) do
     args_list = if is_list(args), do: args, else: [args]
     opts = parse_lisp_keywords(args_list)
-    test = Keyword.get(opts, :test, :eql)
+    test = Keyword.get(opts, :test, :eql) |> normalize_hash_test_or_error()
     tid = :ets.new(:lisp_hash_table, [:set, :public])
     {:hash_table, test, tid}
   end
 
   def gethash(key, hash_table, default \\ nil)
 
-  def gethash(key, {:hash_table, _test, tid}, default) do
-    case :ets.lookup(tid, key) do
-      [{^key, val}] -> val
-      [] -> default
+  def gethash(key, {:hash_table, test, tid}, default) do
+    case find_hash_entry(tid, test, key) do
+      {:ok, _stored_key, value} -> value
+      :error -> default
     end
   end
 
@@ -7344,27 +7385,33 @@ defmodule ExLisp.Builtins do
 
   def gethash_mv(key, hash_table, default \\ nil)
 
-  def gethash_mv(key, {:hash_table, _test, tid}, default) do
-    case :ets.lookup(tid, key) do
-      [{^key, val}] -> [:_values_, [val, :t]]
-      [] -> [:_values_, [default, nil]]
+  def gethash_mv(key, {:hash_table, test, tid}, default) do
+    case find_hash_entry(tid, test, key) do
+      {:ok, _stored_key, value} -> [:_values_, [value, :t]]
+      :error -> [:_values_, [default, nil]]
     end
   end
 
   def gethash_mv(_key, _table, default), do: [:_values_, [default, nil]]
 
-  def set_gethash(key, {:hash_table, _test, tid}, val) do
-    :ets.insert(tid, {key, val})
+  def set_gethash(key, {:hash_table, test, tid}, val) do
+    stored_key =
+      case find_hash_entry(tid, test, key) do
+        {:ok, existing, _value} -> existing
+        :error -> key
+      end
+
+    :ets.insert(tid, {stored_key, val})
     val
   end
 
-  def remhash(key, {:hash_table, _test, tid}) do
-    case :ets.member(tid, key) do
-      true ->
-        :ets.delete(tid, key)
+  def remhash(key, {:hash_table, test, tid}) do
+    case find_hash_entry(tid, test, key) do
+      {:ok, stored_key, _value} ->
+        :ets.delete(tid, stored_key)
         :t
 
-      false ->
+      :error ->
         nil
     end
   end
@@ -13055,7 +13102,7 @@ defmodule ExLisp.Builtins do
     end
   end
 
-  def hash_table_test({:hash_table, test, _}), do: test
+  def hash_table_test({:hash_table, test, _}), do: normalize_hash_test(test)
 
   def hash_table_iterator({:hash_table, _, tid}) do
     entries = :ets.tab2list(tid)
@@ -13066,7 +13113,7 @@ defmodule ExLisp.Builtins do
 
       case Enum.fetch(entries, position) do
         {:ok, {key, value}} -> [:_values_, [:t, key, value]]
-        :error -> [:_values_, [nil, nil, nil]]
+        :error -> [:_values_, [nil]]
       end
     end
   end

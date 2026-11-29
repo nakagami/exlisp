@@ -2417,9 +2417,10 @@ defmodule ExLisp.Evaluator do
             end
 
           op in [:gethash, :_cl_gethash_] ->
-            [key_node, tbl_node | _] = place_args
+            [key_node, tbl_node | default_nodes] = place_args
             key = eval(key_node, env) |> Builtins.unwrap_mv_primary()
             tbl = eval(tbl_node, env) |> Builtins.unwrap_mv_primary()
+            Enum.each(default_nodes, &eval(&1, env))
             getter = fn -> Builtins.gethash(key, tbl) end
             setter = fn unwrapped -> Builtins.set_gethash(key, tbl, unwrapped) end
             {getter, setter}
@@ -4448,7 +4449,16 @@ defmodule ExLisp.Evaluator do
         name = LispBeam.extract_symbol_name(name_node)
         table = eval(table_node, env) |> Builtins.unwrap_mv_primary()
         iterator = Builtins.hash_table_iterator(table)
-        eval_progn(body, Map.put(env, {:fun, name}, iterator))
+        {_declarations, actual_body} = LispBeam.split_declarations(body)
+        hidden_name = :"__hash_iterator_#{System.unique_integer([:positive])}"
+        macro = ExLisp.Closure.new(fn _ -> [hidden_name] end, name)
+        ExLisp.Env.put_macro(name, macro)
+
+        try do
+          eval_progn(actual_body, Map.put(env, {:fun, hidden_name}, iterator))
+        after
+          ExLisp.Env.delete_macro(name)
+        end
 
       _ ->
         nil

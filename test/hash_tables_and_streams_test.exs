@@ -26,6 +26,41 @@ defmodule HashTablesAndStreamsTest do
     assert ExLisp.eval(code) == [100, :t, nil, nil]
   end
 
+  test "hash tables honor their comparison test" do
+    assert ExLisp.eval("""
+           (let ((table (make-hash-table :test 'equalp)))
+             (setf (gethash 0.0 table) :positive)
+             (setf (gethash -0.0 table) :negative)
+             (list (hash-table-count table)
+                   (gethash 0.0 table)
+                   (gethash -0.0 table)))
+           """) == [1, :negative, :negative]
+
+    assert ExLisp.eval("""
+           (let ((table (make-hash-table :test #'equal)))
+             (eq (hash-table-test table) 'equal))
+           """) == :t
+  end
+
+  test "with-hash-table-iterator handles exhaustion and local macro expansion" do
+    assert ExLisp.eval("""
+           (with-hash-table-iterator (next (make-hash-table))
+             (declare (optimize))
+             (next))
+           """) == nil
+
+    assert ExLisp.eval("""
+           (with-hash-table-iterator (next (make-hash-table))
+             (macrolet ((expanded-p
+                          (&environment environment)
+                         (if (equal (macroexpand '(next) environment)
+                                    '(next))
+                             nil
+                             t)))
+               (expanded-p)))
+           """) == :t
+  end
+
   test "make-string-input-stream and reading" do
     code = """
     (let ((s (make-string-input-stream "123 456")))
