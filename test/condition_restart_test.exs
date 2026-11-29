@@ -1,6 +1,18 @@
 defmodule ConditionRestartTest do
   use ExUnit.Case
 
+  test "restart objects retain their symbol names and identity" do
+    assert ExLisp.eval("""
+           (restart-case
+             (let ((restart (find-restart 'same-name)))
+               (list (eq restart
+                         (find 'same-name (compute-restarts)
+                               :key #'restart-name))
+                     (eq 'same-name (restart-name restart))))
+             (same-name () nil))
+           """) == [:t, :t]
+  end
+
   describe "Condition & Restart System" do
     test "restart-case and invoke-restart" do
       code = """

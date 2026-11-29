@@ -645,13 +645,7 @@ defmodule ExLisp.Condition do
   Returns the name of a restart object.
   """
   def restart_name(%{name: n}) do
-    case ExLisp.Package.intern(
-           ExLisp.Builtins.symbol_name(n),
-           ExLisp.Package.current_package()
-         ) do
-      [:_values_, [symbol | _]] -> symbol
-      _ -> n
-    end
+    n
   end
 
   def restart_name(name) when is_atom(name), do: name
