@@ -2877,7 +2877,6 @@ defmodule ExLisp.Evaluator do
           {_getter, setter} = prepare_setf_expansion(place, env)
           val = eval(val_node, env)
           invoke_setf_setter(setter, val, Builtins.unwrap_mv_primary(val))
-          val
         else
           {_getter, setter} = get_setf_expansion(place, env)
           val = eval(val_node, env)

@@ -63,6 +63,15 @@ defmodule ExLisp.ControlAndDataFlowTest do
            """) == [7, 8]
   end
 
+  test "setf nested values returns exactly the place count" do
+    assert ExLisp.eval("""
+           (let (a b c d e f)
+             (multiple-value-list
+               (setf (values a (values b c) (values d) (values e f))
+                     (values 0 1 2 3 4 5 6))))
+           """) == [0, 1, 2, 3]
+  end
+
   test "constantp recognizes self-evaluating runtime objects" do
     assert ExLisp.eval("(constantp (make-array 2))") == :t
     assert ExLisp.eval("(constantp *standard-input*)") == :t

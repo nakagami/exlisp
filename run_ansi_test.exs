@@ -718,7 +718,20 @@ IO.puts(
     "(shard #{shard_index + 1}/#{shard_count})."
 )
 
-File.mkdir_p!(Path.join(ansi_test_dir, "sandbox/scratch"))
+source_sandbox = Path.join(ansi_test_dir, "sandbox")
+
+sandbox_dir =
+  Path.join([
+    ansi_test_dir,
+    "_build",
+    "exlisp-ansi",
+    "shard-#{shard_index}"
+  ])
+
+File.rm_rf!(sandbox_dir)
+File.mkdir_p!(Path.dirname(sandbox_dir))
+File.cp_r!(source_sandbox, sandbox_dir)
+File.mkdir_p!(Path.join(sandbox_dir, "scratch"))
 
 started_at = System.monotonic_time(:millisecond)
 
@@ -733,7 +746,7 @@ total_failed =
     ExLisp.eval("(reset-test-stats)")
     ExLisp.Package.set_current_package("CL-TEST")
 
-    File.cd!(Path.join(ansi_test_dir, "sandbox"), fn ->
+    File.cd!(sandbox_dir, fn ->
       source = File.read!(full_path)
 
       if MapSet.member?(compiled_suites, name) do

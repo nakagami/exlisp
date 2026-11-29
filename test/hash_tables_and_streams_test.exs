@@ -82,6 +82,19 @@ defmodule HashTablesAndStreamsTest do
                              t)))
                (expanded-p)))
            """) == :t
+
+    assert ExLisp.eval("""
+           (let* ((keys '("a" "b" "c"))
+                  (table (make-hash-table :test #'eq)))
+             (loop for key in keys
+                   for value from 0
+                   do (setf (gethash key table) value))
+             (with-hash-table-iterator (next table)
+               (loop
+                 (multiple-value-bind (present key value) (next)
+                   (unless present (return t))
+                   (assert (= value (position key keys :test #'eq)))))))
+           """) == :t
   end
 
   test "make-string-input-stream and reading" do

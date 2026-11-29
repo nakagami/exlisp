@@ -2037,6 +2037,14 @@ defmodule ExLisp.Builtins do
     (x == y) |> lisp_bool()
   end
 
+  def equalp([head1 | tail1], [head2 | tail2]) do
+    if equalp(head1, head2) == :t do
+      equalp(tail1, tail2)
+    else
+      nil
+    end
+  end
+
   def equalp(x, y)
       when is_integer(x) and is_integer(y) and x >= 0 and x <= 0x10FFFF and y >= 0 and
              y <= 0x10FFFF do
@@ -2047,16 +2055,6 @@ defmodule ExLisp.Builtins do
          _ -> false
        end)
     |> lisp_bool()
-  end
-
-  def equalp(x, y) when is_list(x) and is_list(y) do
-    if length(x) == length(y) do
-      Enum.zip(x, y)
-      |> Enum.all?(fn {a, b} -> equalp(a, b) == :t end)
-      |> lisp_bool()
-    else
-      nil
-    end
   end
 
   def equalp(x, y), do: (x == y) |> lisp_bool()
@@ -7361,7 +7359,7 @@ defmodule ExLisp.Builtins do
   end
 
   defp find_hash_entry(tid, test, key) do
-    :ets.tab2list(tid)
+    local_hash_entries(tid)
     |> Enum.find_value(:error, fn {stored_key, value} ->
       if hash_key_equal?(test, stored_key, key) do
         {:ok, stored_key, value}
@@ -7375,6 +7373,18 @@ defmodule ExLisp.Builtins do
     test = Keyword.get(opts, :test, :eql) |> normalize_hash_test_or_error()
     tid = :ets.new(:lisp_hash_table, [:set, :public])
     {:hash_table, test, tid}
+  end
+
+  defp local_hash_entries(tid) do
+    case Process.get({:exlisp_hash_entries, tid}, :missing) do
+      :missing -> :ets.tab2list(tid)
+      entries -> entries
+    end
+  end
+
+  defp put_local_hash_entries(tid, entries) do
+    Process.put({:exlisp_hash_entries, tid}, entries)
+    :ok
   end
 
   def gethash(key, hash_table, default \\ nil)
@@ -7400,23 +7410,40 @@ defmodule ExLisp.Builtins do
   def gethash_mv(_key, _table, default), do: [:_values_, [default, nil]]
 
   def set_gethash(key, {:hash_table, test, tid}, val) do
-    stored_key =
-      case find_hash_entry(tid, test, key) do
-        {:ok, existing, _value} -> existing
-        :error -> key
+    entries = local_hash_entries(tid)
+
+    updated =
+      case Enum.find_index(entries, fn {stored_key, _value} ->
+             hash_key_equal?(test, stored_key, key)
+           end) do
+        nil ->
+          [{key, val} | entries]
+
+        index ->
+          List.update_at(entries, index, fn {stored_key, _value} -> {stored_key, val} end)
       end
 
-    :ets.insert(tid, {stored_key, val})
+    :ets.delete_all_objects(tid)
+    Enum.each(updated, &:ets.insert(tid, &1))
+    put_local_hash_entries(tid, updated)
     val
   end
 
   def remhash(key, {:hash_table, test, tid}) do
-    case find_hash_entry(tid, test, key) do
-      {:ok, stored_key, _value} ->
-        :ets.delete(tid, stored_key)
+    entries = local_hash_entries(tid)
+
+    case Enum.find_index(entries, fn {stored_key, _value} ->
+           hash_key_equal?(test, stored_key, key)
+         end) do
+      index when is_integer(index) ->
+        remaining = List.delete_at(entries, index)
+        :ets.delete_all_objects(tid)
+        Enum.each(remaining, &:ets.insert(tid, &1))
+        put_local_hash_entries(tid, remaining)
+
         :t
 
-      :error ->
+      nil ->
         nil
     end
   end
@@ -7425,6 +7452,7 @@ defmodule ExLisp.Builtins do
 
   def clrhash({:hash_table, _test, tid} = ht) do
     :ets.delete_all_objects(tid)
+    put_local_hash_entries(tid, [])
     ht
   end
 
@@ -7440,14 +7468,9 @@ defmodule ExLisp.Builtins do
   def hash_table_p(_), do: nil
 
   def maphash(fun, {:hash_table, _test, tid}) do
-    :ets.foldl(
-      fn {k, v}, _acc ->
-        funcall(fun, [k, v])
-        nil
-      end,
-      nil,
-      tid
-    )
+    Enum.each(local_hash_entries(tid), fn {key, value} ->
+      funcall(fun, [key, value])
+    end)
 
     nil
   end
@@ -7462,7 +7485,7 @@ defmodule ExLisp.Builtins do
   end
 
   def hash_table_keys({:hash_table, _test, tid}) do
-    :ets.foldl(fn {k, _v}, acc -> [k | acc] end, [], tid)
+    local_hash_entries(tid) |> Enum.map(&elem(&1, 0))
   end
 
   def hash_table_keys(_), do: []
@@ -7475,7 +7498,7 @@ defmodule ExLisp.Builtins do
   end
 
   def hash_table_values({:hash_table, _test, tid}) do
-    :ets.foldl(fn {_k, v}, acc -> [v | acc] end, [], tid)
+    local_hash_entries(tid) |> Enum.map(&elem(&1, 1))
   end
 
   def hash_table_values(_), do: []
@@ -7488,7 +7511,7 @@ defmodule ExLisp.Builtins do
   end
 
   def hash_table_pairs({:hash_table, _test, tid}) do
-    :ets.foldl(fn {k, v}, acc -> [[k | v] | acc] end, [], tid)
+    local_hash_entries(tid) |> Enum.map(fn {key, value} -> [key | value] end)
   end
 
   def hash_table_pairs(_), do: []
@@ -13165,7 +13188,7 @@ defmodule ExLisp.Builtins do
   def hash_table_test({:hash_table, test, _}), do: normalize_hash_test(test)
 
   def hash_table_iterator({:hash_table, _, tid}) do
-    entries = :ets.tab2list(tid)
+    entries = local_hash_entries(tid)
     index = :atomics.new(1, [])
 
     fn ->

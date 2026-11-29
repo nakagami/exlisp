@@ -373,6 +373,7 @@ defmodule CommonLispTest do
       assert ExLisp.eval("(equal #(1 2 3) #(1 2 3))") == nil
       assert ExLisp.eval("(equalp \"ABC\" \"abc\")") == :t
       assert ExLisp.eval("(equalp #\\A #\\a)") == :t
+      assert ExLisp.eval("(equalp '(a . 1) '(A . 1))") == :t
 
       assert ExLisp.eval("""
              (let* ((source (make-array 3 :initial-contents "AbC" :element-type 'base-char))
