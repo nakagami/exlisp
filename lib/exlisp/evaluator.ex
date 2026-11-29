@@ -1426,9 +1426,18 @@ defmodule ExLisp.Evaluator do
              :define_modify_macro,
              :_cl_define_modify_macro_
            ] ->
-        case args do
-          [name_node | _] -> LispBeam.extract_symbol_name(name_node)
-          _ -> :t
+        case op do
+          op when op in [:define_setf_expander, :_cl_define_setf_expander_] ->
+            eval_define_setf_expander(args, env)
+
+          op when op in [:defsetf, :_cl_defsetf_] ->
+            eval_defsetf(args, env)
+
+          _ ->
+            case args do
+              [name_node | _] -> LispBeam.extract_symbol_name(name_node)
+              _ -> :t
+            end
         end
 
       op
@@ -2480,6 +2489,37 @@ defmodule ExLisp.Evaluator do
             setter = fn unwrapped -> Builtins.set_symbol_plist(sym, unwrapped) end
             {getter, setter}
 
+          op in [:find_class, :_cl_find_class_, :"find-class"] ->
+            [name_node | error_nodes] = place_args
+            name = eval(name_node, env) |> Builtins.unwrap_mv_primary()
+            Enum.each(error_nodes, &eval(&1, env))
+            getter = fn -> ExLisp.CLOS.find_class(name) end
+
+            setter = fn unwrapped ->
+              ExLisp.CLOS.set_find_class(name, unwrapped)
+              unwrapped
+            end
+
+            {getter, setter}
+
+          op in [:macro_function, :_cl_macro_function_] ->
+            [name_node | environment_nodes] = place_args
+            name = eval(name_node, env) |> Builtins.unwrap_mv_primary()
+            Enum.each(environment_nodes, &eval(&1, env))
+            getter = fn -> Builtins.macro_function(name) end
+
+            setter = fn unwrapped ->
+              if is_nil(unwrapped) do
+                Env.delete_macro(name)
+              else
+                Env.put_macro(name, unwrapped)
+              end
+
+              unwrapped
+            end
+
+            {getter, setter}
+
           op in [
             :symbol_function,
             :_cl_symbol_function_,
@@ -2540,6 +2580,9 @@ defmodule ExLisp.Evaluator do
                 expanded = apply_macro(macro_fun, place_args, place)
                 get_setf_expansion(expanded, env)
 
+              Env.has_setf_expander?(op) ->
+                runtime_setf_expansion(op, place_args, place, env)
+
               true ->
                 getter = fn -> eval(place, env) end
                 setter = fn unwrapped -> do_fallback_setf_place(place, unwrapped, env) end
@@ -2553,6 +2596,162 @@ defmodule ExLisp.Evaluator do
         {getter, setter}
     end
   end
+
+  defp runtime_setf_expansion(op, place_args, place, env) do
+    data_args = Enum.map(place_args, &ExLisp.Macro.ast_to_lisp_data/1)
+    whole = ExLisp.Macro.ast_to_lisp_data(place)
+    result = ExLisp.Macro.invoke_macro(Env.get_setf_expander(op), data_args, whole)
+
+    values =
+      case result do
+        [:_values_, items] -> items
+        [:_values_ | items] -> items
+        items when is_list(items) -> items
+        _ -> raise RuntimeError, "invalid setf expansion for #{inspect(op)}"
+      end
+
+    case values do
+      [temps, value_forms, stores, setter, getter] ->
+        {bound_env, temp_setters} =
+          Enum.zip(temps, value_forms)
+          |> Enum.reduce({env, []}, fn {temp, value_form}, {acc, setters} ->
+            value_ast = ExLisp.Macro.lisp_data_to_ast(value_form)
+            value = eval(value_ast, acc) |> Builtins.unwrap_mv_primary()
+            ref = make_ref()
+            :erlang.put(ref, value)
+            symbol = LispBeam.extract_symbol_name(temp)
+
+            setter =
+              case propagatable_setf_setter(value_ast, acc) do
+                nil -> nil
+                found -> found
+              end
+
+            {Map.put(acc, symbol, {:box, ref}), [{symbol, ref, value, setter} | setters]}
+          end)
+
+        getter = fn ->
+          getter
+          |> ExLisp.Macro.lisp_data_to_ast()
+          |> eval(bound_env)
+          |> Builtins.unwrap_mv_primary()
+        end
+
+        setter = fn raw_value, primary_value ->
+          values =
+            case raw_value do
+              [:_values_, items] -> items
+              [:_values_ | items] -> items
+              _ -> [primary_value]
+            end
+
+          store_env =
+            case stores do
+              [store] ->
+                Map.put(bound_env, LispBeam.extract_symbol_name(store), primary_value)
+
+              _ ->
+                Enum.zip(stores, values)
+                |> Enum.reduce(bound_env, fn {store, item}, acc ->
+                  Map.put(acc, LispBeam.extract_symbol_name(store), item)
+                end)
+            end
+
+          result =
+            setter
+            |> ExLisp.Macro.lisp_data_to_ast()
+            |> eval(store_env)
+
+          Enum.each(temp_setters, fn {_symbol, ref, initial, target} ->
+            raw_value = :erlang.get(ref)
+            value = ExLisp.MutableCons.resolve(raw_value)
+            :erlang.put(ref, value)
+
+            if target && value != initial do
+              case target do
+                {:custom_place, place} ->
+                  propagate_setf_replacement(place, initial, value, store_env)
+
+                setter ->
+                  invoke_setf_setter(setter, value, Builtins.unwrap_mv_primary(value))
+              end
+            end
+          end)
+
+          result
+        end
+
+        {getter, setter}
+
+      _ ->
+        raise RuntimeError, "invalid setf expansion for #{inspect(op)}"
+    end
+  end
+
+  defp propagatable_setf_setter({:id, _, _} = place, env) do
+    {_getter, setter} = get_setf_expansion(place, env)
+    setter
+  end
+
+  defp propagatable_setf_setter({:list, _, [op_node | forms]}, env)
+       when elem(op_node, 0) == :id and hd(elem(op_node, 2)) in ["progn", "PROGN"] do
+    case List.last(forms) do
+      nil -> nil
+      place -> propagatable_setf_setter(place, env)
+    end
+  end
+
+  defp propagatable_setf_setter({:list, _, [op_node | _]} = place, _env) do
+    if Env.has_setf_expander?(LispBeam.extract_op_name(op_node)) do
+      {:custom_place, place}
+    end
+  end
+
+  defp propagatable_setf_setter(_, _), do: nil
+
+  defp propagate_setf_replacement({:list, _, [_op_node | argument_nodes]} = place, old, new, env) do
+    Enum.find_value(Enum.reverse(argument_nodes), fn argument ->
+      current = eval(argument, env) |> Builtins.unwrap_mv_primary()
+      {changed, replacement} = replace_setf_subtree(current, old, new)
+
+      if changed do
+        case argument do
+          {:list, _, [op_node | _]} ->
+            if Env.has_setf_expander?(LispBeam.extract_op_name(op_node)) do
+              propagate_setf_replacement(argument, current, replacement, env)
+            else
+              {_getter, setter} = get_setf_expansion(argument, env)
+              invoke_setf_setter(setter, replacement, replacement)
+            end
+
+          _ ->
+            {_getter, setter} = get_setf_expansion(argument, env)
+            invoke_setf_setter(setter, replacement, replacement)
+        end
+
+        replacement
+      end
+    end)
+
+    place
+  end
+
+  defp replace_setf_subtree(current, old, new) when current == old, do: {true, new}
+
+  defp replace_setf_subtree([head | tail], old, new) do
+    case replace_setf_subtree(head, old, new) do
+      {true, replacement} ->
+        {true, [replacement | tail]}
+
+      {false, ^head} ->
+        case replace_setf_subtree(tail, old, new) do
+          {true, replacement} -> {true, [head | replacement]}
+          {false, ^tail} -> {false, [head | tail]}
+        end
+    end
+  end
+
+  defp replace_setf_subtree(current, _old, _new), do: {false, current}
 
   defp eval_setf([place, val_node], env) do
     eval_setf_pair(place, val_node, env)
@@ -2634,7 +2833,7 @@ defmodule ExLisp.Evaluator do
           {_getter, setter} = get_setf_expansion(place, env)
           val = eval(val_node, env)
           unwrapped = Builtins.unwrap_mv_primary(val)
-          setter.(unwrapped)
+          invoke_setf_setter(setter, val, unwrapped)
         end
 
       _ ->
@@ -2667,16 +2866,21 @@ defmodule ExLisp.Evaluator do
           Enum.take(vals, length(place_args)) |> Builtins.values()
         else
           {_getter, setter} = get_setf_expansion(place, env)
-          setter.(unwrapped)
+          invoke_setf_setter(setter, val, unwrapped)
           val
         end
 
       _ ->
         {_getter, setter} = get_setf_expansion(place, env)
-        setter.(unwrapped)
+        invoke_setf_setter(setter, val, unwrapped)
         val
     end
   end
+
+  defp invoke_setf_setter(setter, value, primary) when is_function(setter, 2),
+    do: setter.(value, primary)
+
+  defp invoke_setf_setter(setter, _value, primary), do: setter.(primary)
 
   defp symbol_macro_expansion(symbol, env) do
     cond do
@@ -2756,20 +2960,17 @@ defmodule ExLisp.Evaluator do
     evaluated =
       Enum.map(pairs, fn
         [var_node, val_node] ->
-          var_sym = LispBeam.extract_symbol_name(var_node)
+          {_getter, setter} = prepare_setf_expansion(var_node, env)
           val = eval(val_node, env) |> Builtins.unwrap_mv_primary()
-          {var_sym, val}
+          {setter, val}
 
         [var_node] ->
-          var_sym = LispBeam.extract_symbol_name(var_node)
-          {var_sym, nil}
+          {_getter, setter} = prepare_setf_expansion(var_node, env)
+          {setter, nil}
       end)
 
-    Enum.each(evaluated, fn {var_sym, val} ->
-      case Map.get(env, var_sym) do
-        box when is_tuple(box) and elem(box, 0) == :box -> :erlang.put(elem(box, 1), val)
-        _ -> Env.set_var(var_sym, val)
-      end
+    Enum.each(evaluated, fn {setter, val} ->
+      invoke_setf_setter(setter, val, Builtins.unwrap_mv_primary(val))
     end)
 
     nil
@@ -2781,15 +2982,17 @@ defmodule ExLisp.Evaluator do
     evaluated =
       Enum.map(pairs, fn
         [place, val_node] ->
+          {_getter, setter} = prepare_setf_expansion(place, env)
           val = eval(val_node, env)
-          {place, val}
+          {setter, val}
 
         [place] ->
-          {place, nil}
+          {_getter, setter} = prepare_setf_expansion(place, env)
+          {setter, nil}
       end)
 
-    Enum.each(evaluated, fn {place, val} ->
-      do_eval_setf_place(place, val, env)
+    Enum.each(evaluated, fn {setter, val} ->
+      invoke_setf_setter(setter, val, Builtins.unwrap_mv_primary(val))
     end)
 
     nil
@@ -2912,11 +3115,17 @@ defmodule ExLisp.Evaluator do
 
   defp eval_rotatef(args, env) do
     if length(args) > 1 do
-      vals = Enum.map(args, &(eval(&1, env) |> Builtins.unwrap_mv_primary()))
+      expansions = Enum.map(args, &prepare_setf_expansion(&1, env))
+
+      vals =
+        Enum.map(expansions, fn {getter, _setter} -> getter.() |> Builtins.unwrap_mv_primary() end)
+
       rotated_vals = tl(vals) ++ [hd(vals)]
 
-      Enum.zip(args, rotated_vals)
-      |> Enum.each(fn {p, v} -> do_eval_setf_place(p, v, env) end)
+      Enum.zip(expansions, rotated_vals)
+      |> Enum.each(fn {{_getter, setter}, value} ->
+        invoke_setf_setter(setter, value, value)
+      end)
     end
 
     nil
@@ -2924,18 +3133,57 @@ defmodule ExLisp.Evaluator do
 
   defp eval_shiftf(args, env) do
     if length(args) > 1 do
-      vals = Enum.map(args, &(eval(&1, env) |> Builtins.unwrap_mv_primary()))
-      first_val = hd(vals)
-      shifted_vals = tl(vals)
+      places = Enum.drop(args, -1)
+      expansions = Enum.map(places, &prepare_setf_expansion(&1, env))
 
-      Enum.zip(Enum.slice(args, 0..-2//1), shifted_vals)
-      |> Enum.each(fn {p, v} -> do_eval_setf_place(p, v, env) end)
+      place_values =
+        Enum.map(expansions, fn {getter, _setter} -> getter.() |> Builtins.unwrap_mv_primary() end)
 
-      first_val
+      final_values = eval(List.last(args), env)
+
+      shifted_values = tl(place_values) ++ [final_values]
+
+      Enum.zip(expansions, shifted_values)
+      |> Enum.each(fn {{_getter, setter}, value} ->
+        invoke_setf_setter(setter, value, Builtins.unwrap_mv_primary(value))
+      end)
+
+      hd(place_values)
     else
       nil
     end
   end
+
+  defp prepare_setf_expansion({:list, _, [op_node | place_nodes]} = place, env) do
+    if setf_values_place?(op_node) do
+      expansions = Enum.map(place_nodes, &prepare_setf_expansion(&1, env))
+
+      getter = fn ->
+        values =
+          Enum.map(expansions, fn {get, _set} -> get.() |> Builtins.unwrap_mv_primary() end)
+
+        Builtins.values(values)
+      end
+
+      setter = fn raw, _primary ->
+        values = extract_values(raw)
+        padded = values ++ List.duplicate(nil, max(0, length(expansions) - length(values)))
+
+        Enum.zip(expansions, padded)
+        |> Enum.each(fn {{_get, set}, value} ->
+          invoke_setf_setter(set, value, Builtins.unwrap_mv_primary(value))
+        end)
+
+        Builtins.values(Enum.take(padded, length(expansions)))
+      end
+
+      {getter, setter}
+    else
+      get_setf_expansion(place, env)
+    end
+  end
+
+  defp prepare_setf_expansion(place, env), do: get_setf_expansion(place, env)
 
   defp eval_destructuring_bind([params_node, form_node | body_nodes], env) do
     val = eval(form_node, env)
@@ -4472,6 +4720,96 @@ defmodule ExLisp.Evaluator do
   end
 
   defp eval_with_hash_table_iterator(_, _env), do: nil
+
+  defp eval_define_setf_expander([name_node, params_node | body_nodes], env) do
+    name = LispBeam.extract_symbol_name(name_node)
+    {doc, effective_body} = extract_declaration_documentation(body_nodes)
+
+    named_body = [
+      {:list, 1, [{:id, 1, ["block"]}, {:id, 1, [to_string(name)]} | effective_body]}
+    ]
+
+    expander = eval(ExLisp.Macro.build_macro_lambda(params_node, named_body), env)
+    Env.put_setf_expander(name, expander)
+    if doc, do: Builtins.set_documentation(name, :setf, doc)
+    name
+  end
+
+  defp eval_define_setf_expander(_, _env), do: nil
+
+  defp eval_defsetf([accessor_node, {:id, _, _} = update_node | rest], _env) do
+    name = LispBeam.extract_symbol_name(accessor_node)
+    update = LispBeam.extract_symbol_name(update_node)
+    doc = rest |> List.first() |> extract_docstring()
+
+    expander =
+      ExLisp.Closure.new(
+        fn [access_args, whole] ->
+          temps = Enum.map(access_args, fn _ -> Builtins.gensym("T") end)
+          store = Builtins.gensym("S")
+          setter = [update | temps ++ [store]]
+          [:_values_, [temps, access_args, [store], setter, whole]]
+        end,
+        :"setf_expander_#{name}"
+      )
+
+    Env.put_setf_expander(name, expander)
+    if doc, do: Builtins.set_documentation(name, :setf, doc)
+    name
+  end
+
+  defp eval_defsetf([accessor_node, params_node, stores_node | body_nodes], env) do
+    name = LispBeam.extract_symbol_name(accessor_node)
+    params = setf_parameter_nodes(params_node)
+    stores = setf_parameter_nodes(stores_node)
+    {doc, effective_body} = extract_declaration_documentation(body_nodes)
+
+    lambda =
+      {:list, 1,
+       [
+         {:id, 1, ["lambda"]},
+         {:list, 1, params ++ stores},
+         {:list, 1, [{:id, 1, ["block"]}, {:id, 1, [to_string(name)]} | effective_body]}
+       ]}
+
+    body_fun = eval(lambda, env)
+
+    expander =
+      ExLisp.Closure.new(
+        fn [access_args, whole] ->
+          temps = Enum.map(access_args, fn _ -> Builtins.gensym("T") end)
+          store_vars = Enum.map(stores, fn _ -> Builtins.gensym("S") end)
+          setter = Builtins.invoke_fn(body_fun, temps ++ store_vars)
+          [:_values_, [temps, access_args, store_vars, setter, whole]]
+        end,
+        :"setf_expander_#{name}"
+      )
+
+    Env.put_setf_expander(name, expander)
+    if doc, do: Builtins.set_documentation(name, :setf, doc)
+    name
+  end
+
+  defp eval_defsetf(_, _env), do: nil
+
+  defp setf_parameter_nodes({:list, _, nodes}), do: nodes
+  defp setf_parameter_nodes(nodes) when is_list(nodes), do: nodes
+  defp setf_parameter_nodes(_), do: []
+
+  defp extract_declaration_documentation(body_nodes) do
+    {declarations, body} = LispBeam.split_declarations(body_nodes)
+
+    case body do
+      [doc_node | rest] ->
+        case extract_docstring(doc_node) do
+          doc when is_binary(doc) -> {doc, declarations ++ rest}
+          nil -> {nil, body_nodes}
+        end
+
+      _ ->
+        {nil, body_nodes}
+    end
+  end
 
   defp defpackage_designator({:lit, value}), do: value
   defp defpackage_designator({:lit, _pos, value}), do: value

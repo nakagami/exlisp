@@ -37,6 +37,23 @@ defmodule ExLisp.Macro do
      ]}
   end
 
+  @doc false
+  def invoke_macro(macro_fun, args, whole) do
+    case macro_fun do
+      %ExLisp.Closure{fun: fun} ->
+        fun.([args, whole])
+
+      fun when is_function(fun, 2) ->
+        fun.(args, whole)
+
+      fun when is_function(fun, 1) ->
+        fun.([args, whole])
+
+      _ ->
+        raise ArgumentError, "invalid expansion function: #{inspect(macro_fun)}"
+    end
+  end
+
   @doc """
   Constructs a list of `let*` binding ASTs from a macro's lambda list.
   """

@@ -99,6 +99,7 @@ defmodule ExLisp.Env do
           :exlisp_fun_ast_owner,
           :exlisp_symbol_macro,
           :exlisp_compiler_macro,
+          :exlisp_setf_expander,
           :exlisp_special,
           :exlisp_trace_original,
           :exlisp_trace_traced,
@@ -1225,6 +1226,24 @@ defmodule ExLisp.Env do
 
     bump_macro_revision()
     :ok
+  end
+
+  @doc """
+  Registers a setf expansion function.
+  """
+  def put_setf_expander(name, fun) do
+    normalized = normalize_name(name)
+    :persistent_term.put({:exlisp_setf_expander, normalized}, fun)
+    normalized
+  end
+
+  def get_setf_expander(name) do
+    normalized = normalize_name(name)
+    :persistent_term.get({:exlisp_setf_expander, normalized}, nil)
+  end
+
+  def has_setf_expander?(name) do
+    get_setf_expander(name) != nil
   end
 
   @doc """

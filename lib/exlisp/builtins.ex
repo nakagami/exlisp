@@ -1878,6 +1878,9 @@ defmodule ExLisp.Builtins do
   def eql(%ExLisp.Package{id: xid, name: x}, %ExLisp.Package{id: yid, name: y}),
     do: ((xid != nil and xid == yid) or x == y) |> lisp_bool()
 
+  def eql(%{name: x, cpl: _} = left, %{name: y, cpl: _} = right),
+    do: (x == y and left == right) |> lisp_bool()
+
   def eql(x, y) when is_atom(x) and is_atom(y), do: (x === y) |> lisp_bool()
 
   def eql(x, y) when is_number(x) and is_number(y) do
@@ -6956,7 +6959,9 @@ defmodule ExLisp.Builtins do
           )
         end
 
-        List.replace_at(seq, idx, val)
+        target = Enum.drop(seq, idx)
+        rplaca(target, val)
+        ExLisp.MutableCons.resolve(seq)
 
       _ when is_binary(seq) ->
         len = String.length(seq)
@@ -13123,16 +13128,34 @@ defmodule ExLisp.Builtins do
   def random_state_p(_), do: nil
 
   def get_setf_expansion(place, _environment \\ nil) do
+    case place do
+      [name | args] ->
+        case ExLisp.Env.get_setf_expander(name) do
+          nil -> default_setf_expansion(name, args, place)
+          expander -> invoke_setf_expander(expander, args, place)
+        end
+
+      _ ->
+        store = gensym("G")
+        [:_values_, [[], [], [store], [:setq, place, store], place]]
+    end
+  end
+
+  defp invoke_setf_expander(expander, args, whole) do
+    case ExLisp.Macro.invoke_macro(expander, args, whole) do
+      [:_values_, values] -> [:_values_, values]
+      [:_values_ | values] -> [:_values_, values]
+      values -> [:_values_, values]
+    end
+  end
+
+  defp default_setf_expansion(name, args, place) do
     store = gensym("G")
+    temps = Enum.map(args, fn _ -> gensym("T") end)
+    setter = [:funcall, [:function, [:setf, name]], store | temps]
+    getter = if is_list(place), do: [name | temps], else: place
 
-    {getter, setter} =
-      if is_atom(place) do
-        {place, [:setq, place, store]}
-      else
-        {place, [:setf, place, store]}
-      end
-
-    [:_values_, [[], [], [store], setter, getter]]
+    [:_values_, [temps, args, [store], setter, getter]]
   end
 
   def break(message \\ "", args \\ []) do

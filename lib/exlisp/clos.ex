@@ -221,6 +221,13 @@ defmodule ExLisp.CLOS do
     end
   end
 
+  def set_find_class(name, class) do
+    ensure_tables()
+    normalized = normalize_name(name)
+    :persistent_term.put({:exlisp_clos_class, normalized}, class)
+    class
+  end
+
   def class_name(%{name: name}), do: name
   def class_name(name) when is_atom(name), do: name
   def class_name(_), do: nil

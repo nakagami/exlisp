@@ -101,7 +101,12 @@
   (if (and (null actual-list) (null expected-list))
       t
       (if (= (length actual-list) (length expected-list))
-          (every #'(lambda (a e) (equal a (%normalize-expected-val e)))
+          (every #'(lambda (a e)
+                    (let ((expected (%normalize-expected-val e)))
+                      (or (equal a expected)
+                          (and (typep a 'array)
+                               (typep expected 'array)
+                               (equal-array a expected)))))
                  actual-list expected-list)
           nil)))
 

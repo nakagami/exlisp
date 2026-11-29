@@ -19,6 +19,35 @@ defmodule ExLisp.ControlAndDataFlowTest do
            """) == :good
   end
 
+  test "defsetf expands and mutates nested places" do
+    assert ExLisp.eval("""
+           (progn
+             (defun ansi-place (sequence) (car sequence))
+             (define-setf-expander ansi-place (place)
+               (let ((store (gensym))
+                     (temp (gensym)))
+                 (values
+                   (list temp)
+                   (list place)
+                   (list store)
+                   `(progn (rplaca ,temp ,store) ,store)
+                   `(ansi-place ,temp))))
+             (let ((root (list (list 1))))
+               (list (setf (ansi-place (ansi-place root)) 2)
+                     root)))
+           """) == [2, [[2]]]
+  end
+
+  test "psetf and shiftf preserve multiple-value places" do
+    assert ExLisp.eval("""
+           (let ((a nil) (b nil) (x 1) (y 2))
+             (psetf (values a b) (values x y))
+             (list a b
+                   (shiftf (values a b) (floor 10 3))
+                   a b))
+           """) == [1, 2, 1, 3, 1]
+  end
+
   test "destructuring-bind with nested lists and patterns" do
     assert ExLisp.eval("(destructuring-bind (a b c) '(1 2 3) (+ a b c))") == 6
 
