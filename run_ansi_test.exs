@@ -696,7 +696,30 @@ selected_suites =
 target_suites =
   selected_suites
   |> Enum.with_index()
-  |> Enum.filter(fn {_suite, index} -> rem(index, shard_count) == shard_index end)
+  |> Enum.filter(fn {{name, _path}, index} ->
+    assigned_shard =
+      if shard_count == 8 do
+        Map.get(
+          %{
+            "EQUALP" => 4,
+            "NINTERSECTION" => 5,
+            "NUMBER-COMPARISON" => 1,
+            "SET-DIFFERENCE" => 1,
+            "SEARCH-STRING" => 2,
+            "SEARCH-VECTOR" => 3,
+            "DO-ALL-SYMBOLS" => 7,
+            "TIMES" => 5,
+            "WITH-PACKAGE-ITERATOR" => 7
+          },
+          name,
+          rem(index, shard_count)
+        )
+      else
+        rem(index, shard_count)
+      end
+
+    assigned_shard == shard_index
+  end)
   |> Enum.map(&elem(&1, 0))
 
 compiled_suites =

@@ -2127,28 +2127,21 @@ defmodule ExLisp.Builtins do
          x_entries = :ets.tab2list(x_tid),
          y_entries = :ets.tab2list(y_tid),
          true <- Kernel.length(x_entries) == Kernel.length(y_entries),
-         true <- equalp_hash_entries?(x_entries, y_entries, y_test) do
+         true <- equalp_hash_entries?(x_entries, y_tid, y_test) do
       :t
     else
       _ -> nil
     end
   end
 
-  defp equalp_hash_entries?([], [], _test), do: true
-
-  defp equalp_hash_entries?([{key, value} | rest], candidates, test) do
-    case Enum.find_index(candidates, fn {other_key, other_value} ->
-           hash_key_equal?(test, key, other_key) and equalp(value, other_value) == :t
-         end) do
-      nil ->
-        false
-
-      index ->
-        equalp_hash_entries?(rest, List.delete_at(candidates, index), test)
-    end
+  defp equalp_hash_entries?(entries, tid, test) do
+    Enum.all?(entries, fn {key, value} ->
+      case find_hash_entry(tid, test, key) do
+        {:ok, _stored_key, other_value} -> equalp(value, other_value) == :t
+        :error -> false
+      end
+    end)
   end
-
-  defp equalp_hash_entries?(_, _, _), do: false
 
   defp hash_tests_equal?(left, right) do
     normalized_left = normalize_hash_test(left)
@@ -7359,13 +7352,28 @@ defmodule ExLisp.Builtins do
   end
 
   defp find_hash_entry(tid, test, key) do
-    local_hash_entries(tid)
-    |> Enum.find_value(:error, fn {stored_key, value} ->
-      if hash_key_equal?(test, stored_key, key) do
-        {:ok, stored_key, value}
+    if fast_hash_lookup_key?(key) do
+      case :ets.lookup(tid, key) do
+        [{stored_key, value}] ->
+          if hash_key_equal?(test, stored_key, key),
+            do: {:ok, stored_key, value},
+            else: :error
+
+        [] ->
+          :error
       end
-    end)
+    else
+      local_hash_entries(tid)
+      |> Enum.find_value(:error, fn {stored_key, value} ->
+        if hash_key_equal?(test, stored_key, key) do
+          {:ok, stored_key, value}
+        end
+      end)
+    end
   end
+
+  defp fast_hash_lookup_key?(key) when is_atom(key), do: true
+  defp fast_hash_lookup_key?(_key), do: false
 
   def make_hash_table(args \\ []) do
     args_list = if is_list(args), do: args, else: [args]
@@ -7410,41 +7418,59 @@ defmodule ExLisp.Builtins do
   def gethash_mv(_key, _table, default), do: [:_values_, [default, nil]]
 
   def set_gethash(key, {:hash_table, test, tid}, val) do
-    entries = local_hash_entries(tid)
+    if fast_hash_lookup_key?(key) do
+      :ets.insert(tid, {key, val})
+      Process.delete({:exlisp_hash_entries, tid})
+      val
+    else
+      entries = local_hash_entries(tid)
 
-    updated =
-      case Enum.find_index(entries, fn {stored_key, _value} ->
-             hash_key_equal?(test, stored_key, key)
-           end) do
-        nil ->
-          [{key, val} | entries]
+      updated =
+        case Enum.find_index(entries, fn {stored_key, _value} ->
+               hash_key_equal?(test, stored_key, key)
+             end) do
+          nil ->
+            [{key, val} | entries]
 
-        index ->
-          List.update_at(entries, index, fn {stored_key, _value} -> {stored_key, val} end)
-      end
+          index ->
+            List.update_at(entries, index, fn {stored_key, _value} -> {stored_key, val} end)
+        end
 
-    :ets.delete_all_objects(tid)
-    Enum.each(updated, &:ets.insert(tid, &1))
-    put_local_hash_entries(tid, updated)
-    val
+      :ets.delete_all_objects(tid)
+      Enum.each(updated, &:ets.insert(tid, &1))
+      put_local_hash_entries(tid, updated)
+      val
+    end
   end
 
   def remhash(key, {:hash_table, test, tid}) do
-    entries = local_hash_entries(tid)
+    if fast_hash_lookup_key?(key) do
+      case :ets.lookup(tid, key) do
+        [_] ->
+          :ets.delete(tid, key)
+          Process.delete({:exlisp_hash_entries, tid})
+          :t
 
-    case Enum.find_index(entries, fn {stored_key, _value} ->
-           hash_key_equal?(test, stored_key, key)
-         end) do
-      index when is_integer(index) ->
-        remaining = List.delete_at(entries, index)
-        :ets.delete_all_objects(tid)
-        Enum.each(remaining, &:ets.insert(tid, &1))
-        put_local_hash_entries(tid, remaining)
+        [] ->
+          nil
+      end
+    else
+      entries = local_hash_entries(tid)
 
-        :t
+      case Enum.find_index(entries, fn {stored_key, _value} ->
+             hash_key_equal?(test, stored_key, key)
+           end) do
+        index when is_integer(index) ->
+          remaining = List.delete_at(entries, index)
+          :ets.delete_all_objects(tid)
+          Enum.each(remaining, &:ets.insert(tid, &1))
+          put_local_hash_entries(tid, remaining)
 
-      nil ->
-        nil
+          :t
+
+        nil ->
+          nil
+      end
     end
   end
 
@@ -7452,7 +7478,7 @@ defmodule ExLisp.Builtins do
 
   def clrhash({:hash_table, _test, tid} = ht) do
     :ets.delete_all_objects(tid)
-    put_local_hash_entries(tid, [])
+    Process.delete({:exlisp_hash_entries, tid})
     ht
   end
 
