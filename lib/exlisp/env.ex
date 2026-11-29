@@ -1203,14 +1203,17 @@ defmodule ExLisp.Env do
   """
   def delete_macro(name) do
     macro_name = normalize_name(name)
-    key = {:exlisp_macro, macro_name}
+    candidates = namespaced_lookup_candidates(macro_name)
 
-    try do
-      :persistent_term.erase(key)
-    rescue
-      _ -> :ok
-    end
+    Enum.each(candidates, fn candidate ->
+      try do
+        :persistent_term.erase({:exlisp_macro, candidate})
+      rescue
+        _ -> :ok
+      end
+    end)
 
+    bump_macro_revision()
     :ok
   end
 

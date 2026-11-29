@@ -394,6 +394,27 @@ defmodule CommonLispTest do
              """) == :t
     end
 
+    test "function namespace supports macros and setf function names" do
+      assert ExLisp.eval("(fboundp 'defun)") == :t
+      assert ExLisp.eval("(fboundp 'internal-time-units-per-second)") == nil
+      assert ExLisp.eval("(eq 'cl:handler-bind 'handler-bind)") == :t
+
+      assert ExLisp.eval("""
+             (let* ((name (gensym))
+                    (function-name (list 'setf name)))
+               (setf (fdefinition function-name) (fdefinition 'cons))
+               (eval `(setf (,name 'a) 'b)))
+             """) == [:b | :a]
+
+      assert ExLisp.eval("""
+             (let ((name (gensym)))
+               (eval `(defmacro ,name () nil))
+               (list (fboundp name)
+                     (eq (fmakunbound name) name)
+                     (fboundp name)))
+             """) == [:t, :t, nil]
+    end
+
     test "type predicates: null, not, atom, consp, listp, numberp, integerp, floatp, stringp, symbolp, functionp" do
       assert ExLisp.eval("(null nil)") == :t
       assert ExLisp.eval("(null '())") == :t

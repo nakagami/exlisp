@@ -1909,7 +1909,13 @@ defmodule LispBeam do
             :"list*"
 
           _ ->
-            String.to_atom(down)
+            case String.split(down, ".", parts: 2) do
+              [package, symbol] when package in ["cl", "common-lisp"] ->
+                symbol |> String.replace("-", "_") |> String.to_atom()
+
+              _ ->
+                String.to_atom(down)
+            end
         end
     end
   end
@@ -7095,7 +7101,7 @@ defmodule LispBeam do
       [package, _name] ->
         case ExLisp.Package.find_package(String.upcase(package) |> String.replace("_", "-")) do
           %ExLisp.Package{name: name} ->
-            name == ExLisp.Package.current_package()
+            name == "COMMON-LISP" or name == ExLisp.Package.current_package()
 
           nil ->
             false

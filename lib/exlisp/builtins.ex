@@ -2367,7 +2367,10 @@ defmodule ExLisp.Builtins do
 
   def fboundp(sym) do
     norm = normalize_sym_prop(sym)
-    (ExLisp.Env.has_fun?(norm) or BuiltinFunction.visible_builtin?(norm)) |> lisp_bool()
+
+    (ExLisp.Env.has_fun?(norm) or macro_function(norm) != nil or
+       BuiltinFunction.visible_builtin?(norm) or special_operator_p(norm) == :t)
+    |> lisp_bool()
   end
 
   defp normalize_type_spec(spec) do
@@ -9905,7 +9908,23 @@ defmodule ExLisp.Builtins do
     ExLisp.Env.get_fun(norm)
   end
 
-  def fdefinition(sym), do: symbol_function(sym)
+  def fdefinition(sym) do
+    norm = normalize_sym_prop(sym)
+
+    cond do
+      ExLisp.Env.has_fun?(norm) ->
+        ExLisp.Env.get_fun(norm)
+
+      macro_function(norm) != nil ->
+        macro_function(norm)
+
+      special_operator_p(norm) == :t ->
+        ExLisp.Closure.new(fn _args -> nil end, norm)
+
+      true ->
+        ExLisp.Env.get_fun(norm)
+    end
+  end
 
   def set_symbol_function(sym, fun) do
     norm = normalize_sym_prop(sym)
@@ -9918,6 +9937,7 @@ defmodule ExLisp.Builtins do
   def fmakunbound(sym) do
     norm = normalize_sym_prop(sym)
     ExLisp.Env.delete_fun(norm)
+    ExLisp.Env.delete_macro(norm)
     sym
   end
 

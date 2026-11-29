@@ -1390,8 +1390,6 @@ defmodule BuiltinFunction do
     :encode_universal_time => {:encode_universal_time, :encode_universal_time},
     :decode_universal_time => {:decode_universal_time, :decode_universal_time},
     :get_decoded_time => {:get_decoded_time, :get_decoded_time},
-    :internal_time_units_per_second =>
-      {:internal_time_units_per_second, :internal_time_units_per_second},
     :read_byte => {:read_byte, :read_byte},
     :write_byte => {:write_byte, :write_byte},
     :read_char_no_hang => {:read_char_no_hang, :read_char_no_hang},

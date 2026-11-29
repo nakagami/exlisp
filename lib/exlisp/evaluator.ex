@@ -2628,7 +2628,6 @@ defmodule ExLisp.Evaluator do
           val = eval(val_node, env)
           unwrapped = Builtins.unwrap_mv_primary(val)
           setter.(unwrapped)
-          val
         end
 
       _ ->
@@ -2636,7 +2635,6 @@ defmodule ExLisp.Evaluator do
         val = eval(val_node, env)
         unwrapped = Builtins.unwrap_mv_primary(val)
         setter.(unwrapped)
-        val
     end
   end
 
@@ -2693,7 +2691,7 @@ defmodule ExLisp.Evaluator do
     case place do
       {:list, _pos, [op_node | place_args]} ->
         raw_op = LispBeam.extract_op_name(op_node)
-        op = local_operator_name(raw_op)
+        op = Env.normalize_name(local_operator_name(raw_op))
         setf_fn_sym = :"setf_#{op}"
 
         cond do
@@ -2704,7 +2702,6 @@ defmodule ExLisp.Evaluator do
             ]
 
             Builtins.invoke_fn(Env.get_fun(setf_fn_sym), args)
-            unwrapped
 
           true ->
             [struct_node | _] = place_args
