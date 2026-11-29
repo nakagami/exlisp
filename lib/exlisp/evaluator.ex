@@ -942,8 +942,8 @@ defmodule ExLisp.Evaluator do
           [syms_node, vals_node | body_nodes] ->
             syms = eval(syms_node, env) |> Builtins.unwrap_mv_primary()
             vals = eval(vals_node, env) |> Builtins.unwrap_mv_primary()
-            syms_list = if is_list(syms), do: syms, else: [syms]
-            vals_list = if is_list(vals), do: vals, else: [vals]
+            syms_list = if syms in [nil, []], do: [], else: List.wrap(syms)
+            vals_list = if vals in [nil, []], do: [], else: List.wrap(vals)
 
             norm_syms =
               Enum.map(syms_list, &Builtins.unwrap_mv_primary/1)

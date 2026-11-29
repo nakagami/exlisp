@@ -68,6 +68,17 @@ defmodule ExLisp.ControlAndDataFlowTest do
     assert ExLisp.eval("(constantp *standard-input*)") == :t
   end
 
+  test "progv hides variables with no supplied value" do
+    assert ExLisp.eval("""
+           (let ((x 0))
+             (declare (special x))
+             (list
+               (progv '(x) () (boundp 'x))
+               (progv '(x) () (setq x 1))
+               x))
+           """) == [nil, 1, 0]
+  end
+
   test "macro expansion uses the primary expansion value" do
     assert ExLisp.eval("""
            (progn

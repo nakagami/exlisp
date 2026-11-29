@@ -53,6 +53,7 @@ suites = [
   {"SHIFTF", "data-and-control-flow/shiftf.lsp"},
   {"CATCH", "data-and-control-flow/catch.lsp"},
   {"PROG", "data-and-control-flow/prog.lsp"},
+  {"PROGV", "data-and-control-flow/progv.lsp"},
   {"IDENTITY", "data-and-control-flow/identity.lsp"},
   {"CONSTANTLY", "data-and-control-flow/constantly.lsp"},
   {"COMPLEMENT", "data-and-control-flow/complement.lsp"},

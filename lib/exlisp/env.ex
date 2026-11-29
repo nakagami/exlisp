@@ -132,6 +132,10 @@ defmodule ExLisp.Env do
     var_name = normalize_name(name)
 
     case :erlang.get({:"$special$", var_name}) do
+      :__exlisp_unbound__ ->
+        :erlang.put({:"$special$", var_name}, value)
+        value
+
       :undefined ->
         key = {:exlisp_var, var_name}
         :persistent_term.put(key, value)
@@ -449,6 +453,9 @@ defmodule ExLisp.Env do
       nil
     else
       case :erlang.get({:"$special$", var_name}) do
+        :__exlisp_unbound__ ->
+          raise RuntimeError, "Unbound variable: #{var_name}"
+
         :undefined ->
           case :persistent_term.get({:exlisp_var, var_name}, :__not_found__) do
             :__not_found__ ->
@@ -567,8 +574,12 @@ defmodule ExLisp.Env do
         _ -> []
       end
 
-    padded_vals = (val_list ++ Stream.repeatedly(fn -> nil end)) |> Enum.take(length(sym_list))
-    bindings = Enum.zip(sym_list, padded_vals)
+    bindings =
+      sym_list
+      |> Enum.with_index()
+      |> Enum.map(fn {symbol, index} ->
+        {symbol, Enum.at(val_list, index, :__exlisp_unbound__)}
+      end)
 
     with_special_bindings(bindings, fun)
   end
@@ -589,54 +600,63 @@ defmodule ExLisp.Env do
   """
   def has_var?(name) do
     var_name = normalize_name(name)
+    special_value = :erlang.get({:"$special$", var_name})
 
-    if :erlang.get({:"$special$", var_name}) != :undefined or
-         :persistent_term.get({:exlisp_var, var_name}, :__not_found__) != :__not_found__ do
-      true
+    if special_value == :__exlisp_unbound__ do
+      false
     else
-      cands = symbol_lookup_candidates(var_name)
+      special_bound? = special_value != :undefined
 
-      posix_argv_names = [
-        :"*posix-argv*",
-        :posix_argv,
-        :"*posix_argv*",
-        :"sb-ext:*posix-argv*",
-        :"sb_ext:*posix_argv*",
-        :"sb-ext:*posix_argv*",
-        :"sb-ext.*posix-argv*",
-        :"sb_ext.*posix_argv*",
-        :"sb-ext.*posix_argv*"
-      ]
+      persistent_bound? =
+        :persistent_term.get({:exlisp_var, var_name}, :__not_found__) != :__not_found__
 
-      current_thread_names = [
-        :"sb-thread:*current-thread*",
-        :"sb-thread.*current-thread*",
-        :"sb_thread:*current_thread*",
-        :"sb_thread.*current_thread*"
-      ]
+      if special_bound? or persistent_bound? do
+        true
+      else
+        cands = symbol_lookup_candidates(var_name)
 
-      cond do
-        var_name in posix_argv_names or Enum.any?(cands, &(&1 in posix_argv_names)) ->
-          true
+        posix_argv_names = [
+          :"*posix-argv*",
+          :posix_argv,
+          :"*posix_argv*",
+          :"sb-ext:*posix-argv*",
+          :"sb_ext:*posix_argv*",
+          :"sb-ext:*posix_argv*",
+          :"sb-ext.*posix-argv*",
+          :"sb_ext.*posix_argv*",
+          :"sb-ext.*posix_argv*"
+        ]
 
-        var_name in current_thread_names or
-            Enum.any?(cands, &(&1 in current_thread_names)) ->
-          true
+        current_thread_names = [
+          :"sb-thread:*current-thread*",
+          :"sb-thread.*current-thread*",
+          :"sb_thread:*current_thread*",
+          :"sb_thread.*current_thread*"
+        ]
 
-        Map.has_key?(@predefined_vars, var_name) or
-            Enum.any?(cands, &Map.has_key?(@predefined_vars, &1)) ->
-          true
+        cond do
+          var_name in posix_argv_names or Enum.any?(cands, &(&1 in posix_argv_names)) ->
+            true
 
-        Enum.any?(cands, fn c ->
-          :persistent_term.get({:exlisp_var, c}, :__not_found__) != :__not_found__
-        end) ->
-          true
+          var_name in current_thread_names or
+              Enum.any?(cands, &(&1 in current_thread_names)) ->
+            true
 
-        true ->
-          mod = ExLisp.Global
+          Map.has_key?(@predefined_vars, var_name) or
+              Enum.any?(cands, &Map.has_key?(@predefined_vars, &1)) ->
+            true
 
-          global_module_loaded?(mod) and function_exported?(mod, :has_var, 1) and
-            apply(mod, :has_var, [var_name])
+          Enum.any?(cands, fn c ->
+            :persistent_term.get({:exlisp_var, c}, :__not_found__) != :__not_found__
+          end) ->
+            true
+
+          true ->
+            mod = ExLisp.Global
+
+            global_module_loaded?(mod) and function_exported?(mod, :has_var, 1) and
+              apply(mod, :has_var, [var_name])
+        end
       end
     end
   end
