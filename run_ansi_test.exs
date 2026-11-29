@@ -698,18 +698,11 @@ target_suites =
   |> Enum.with_index()
   |> Enum.filter(fn {{name, _path}, index} ->
     assigned_shard =
-      if shard_count == 8 do
+      if shard_count == 16 do
         Map.get(
           %{
-            "EQUALP" => 4,
-            "NINTERSECTION" => 5,
-            "NUMBER-COMPARISON" => 1,
-            "SET-DIFFERENCE" => 1,
-            "SEARCH-STRING" => 2,
-            "SEARCH-VECTOR" => 3,
-            "DO-ALL-SYMBOLS" => 7,
-            "TIMES" => 5,
-            "WITH-PACKAGE-ITERATOR" => 7
+            "DO-ALL-SYMBOLS" => 0,
+            "SEARCH-STRING" => 12
           },
           name,
           rem(index, shard_count)
