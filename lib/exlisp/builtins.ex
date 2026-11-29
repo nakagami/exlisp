@@ -10496,8 +10496,63 @@ defmodule ExLisp.Builtins do
   def int_char(int), do: code_char(int)
 
   def sxhash(obj) do
-    :erlang.phash2(obj)
+    obj
+    |> sxhash_canonical()
+    |> :erlang.phash2(2_147_483_647)
   end
+
+  defp sxhash_canonical(value) when is_binary(value),
+    do: {:character_sequence, String.to_charlist(value)}
+
+  defp sxhash_canonical(%ExLisp.Character{code: code}),
+    do: {:character, code}
+
+  defp sxhash_canonical(%ExLisp.Symbol{} = symbol),
+    do: {:symbol, symbol_name(symbol)}
+
+  defp sxhash_canonical(%ExLisp.Pathname{} = path),
+    do: {:pathname, Map.from_struct(path)}
+
+  defp sxhash_canonical(%ExLisp.Ratio{} = ratio),
+    do: {:ratio, ratio.numerator, ratio.denominator}
+
+  defp sxhash_canonical({:complex, real, imaginary}),
+    do: {:complex, sxhash_canonical(real), sxhash_canonical(imaginary)}
+
+  defp sxhash_canonical(value) when is_float(value) and value == 0.0,
+    do: {:float, 0}
+
+  defp sxhash_canonical({:array, _, tid} = array) do
+    values = seq_to_list(array) |> Enum.map(&sxhash_canonical/1)
+
+    cond do
+      character_sequence?(array) ->
+        {:character_sequence,
+         seq_to_list(array)
+         |> Enum.map(fn
+           %ExLisp.Character{code: code} -> code
+           value -> value
+         end)}
+
+      bit_vector_sequence?(array) ->
+        {:bit_sequence, values}
+
+      true ->
+        {:array_object, tid}
+    end
+  end
+
+  defp sxhash_canonical(value) when is_atom(value) do
+    local_name =
+      value
+      |> Atom.to_string()
+      |> String.split(".", parts: 2)
+      |> List.last()
+
+    {:symbol, local_name}
+  end
+
+  defp sxhash_canonical(value), do: value
 
   def make_string_input_stream(args) when is_list(args) do
     case args do

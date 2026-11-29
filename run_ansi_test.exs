@@ -88,6 +88,7 @@ suites = [
   {"REMHASH", "hash-tables/remhash.lsp"},
   {"GETHASH", "hash-tables/gethash.lsp"},
   {"HASH-TABLE-TEST", "hash-tables/hash-table-test.lsp"},
+  {"SXHASH", "hash-tables/sxhash.lsp"},
   {"WITH-HASH-TABLE-ITERATOR", "hash-tables/with-hash-table-iterator.lsp"},
   {"EVAL", "eval-and-compile/eval.lsp"},
   {"LOCALLY", "eval-and-compile/locally.lsp"},

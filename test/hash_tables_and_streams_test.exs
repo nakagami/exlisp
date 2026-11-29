@@ -42,6 +42,29 @@ defmodule HashTablesAndStreamsTest do
            """) == :t
   end
 
+  test "sxhash canonicalizes similar strings, bit vectors, and symbols" do
+    assert ExLisp.eval("""
+           (let ((string "abc")
+                 (character-vector
+                   (make-array 5 :element-type 'character
+                                  :fill-pointer 3
+                                  :initial-contents "abcde")))
+             (= (sxhash string) (sxhash character-vector)))
+           """) == :t
+
+    assert ExLisp.eval("""
+           (= (sxhash #*010)
+              (sxhash (make-array 5 :element-type 'bit
+                                   :fill-pointer 3
+                                   :initial-contents #*01010)))
+           """) == :t
+
+    assert ExLisp.eval("""
+           (= (sxhash (make-symbol "UNCHANGED-HASH"))
+              (sxhash (make-symbol "UNCHANGED-HASH")))
+           """) == :t
+  end
+
   test "with-hash-table-iterator handles exhaustion and local macro expansion" do
     assert ExLisp.eval("""
            (with-hash-table-iterator (next (make-hash-table))
