@@ -2882,10 +2882,33 @@ defmodule ExLisp.Builtins do
 
   defp test_match?(test_fn, item, candidate) do
     case test_fn do
-      {:test_not, pred} -> not truthy?(invoke_fn(pred, [item, candidate]))
-      pred -> truthy?(invoke_fn(pred, [item, candidate]))
+      {:test_not, pred} ->
+        not truthy?(invoke_fn(pred, [item, candidate]))
+
+      :eq ->
+        eq(item, candidate) == :t
+
+      :eql ->
+        eql(item, candidate) == :t
+
+      :equal ->
+        equal(item, candidate) == :t
+
+      :equalp ->
+        equalp(item, candidate) == :t
+
+      %ExLisp.Closure{name: name} when name in [:eq, :eql, :equal, :equalp] ->
+        test_match?(name, item, candidate)
+
+      pred ->
+        truthy?(invoke_fn(pred, [item, candidate]))
     end
   end
+
+  defp apply_member_key(nil, value), do: value
+  defp apply_member_key(:identity, value), do: value
+  defp apply_member_key(%ExLisp.Closure{name: :identity}, value), do: value
+  defp apply_member_key(key_fn, value), do: invoke_fn(key_fn, [value])
 
   def nth(args) when is_list(args) do
     case args do
@@ -3086,7 +3109,7 @@ defmodule ExLisp.Builtins do
 
   defp find_member_rec(item, [head | tail] = list, test_fn, key_fn)
        when is_list(tail) or tail == nil do
-    h_val = if key_fn, do: invoke_fn(key_fn, [head]), else: head
+    h_val = apply_member_key(key_fn, head)
 
     if test_match?(test_fn, item, h_val) do
       list
@@ -3096,7 +3119,7 @@ defmodule ExLisp.Builtins do
   end
 
   defp find_member_rec(item, [head | tail] = list, test_fn, key_fn) do
-    h_val = if key_fn, do: invoke_fn(key_fn, [head]), else: head
+    h_val = apply_member_key(key_fn, head)
 
     if test_match?(test_fn, item, h_val) do
       list
