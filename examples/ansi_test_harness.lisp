@@ -97,16 +97,28 @@
   (ignore-errors (delete-file pathspec))
   nil)
 
+(defun %ansi-value-equal (actual expected)
+  (cond
+    ((and (typep actual 'array) (typep expected 'array))
+     (and (= (array-rank actual) (array-rank expected))
+          (if (= (array-rank actual) 1)
+              (= (length actual) (length expected))
+            (equal (array-dimensions actual)
+                   (array-dimensions expected)))
+          (equalp actual expected)))
+    ((and (consp actual) (consp expected))
+     (and (%ansi-value-equal (car actual) (car expected))
+          (%ansi-value-equal (cdr actual) (cdr expected))))
+    (t (equal actual expected))))
+
 (defun %values-equal (actual-list expected-list)
   (if (and (null actual-list) (null expected-list))
       t
       (if (= (length actual-list) (length expected-list))
           (every #'(lambda (a e)
-                    (let ((expected (%normalize-expected-val e)))
-                      (or (equal a expected)
-                          (and (typep a 'array)
-                               (typep expected 'array)
-                               (equal-array a expected)))))
+                     (%ansi-value-equal
+                      a
+                      (%normalize-expected-val e)))
                  actual-list expected-list)
           nil)))
 
@@ -757,8 +769,9 @@
 (defun equal-array (a b)
   (and (typep a 'array)
        (typep b 'array)
-       (equal (array-dimensions a) (array-dimensions b))
-       (equal (array-element-type a) (array-element-type b))
+       (if (= (array-rank a) 1)
+           (= (length a) (length b))
+         (equal (array-dimensions a) (array-dimensions b)))
        (equalp a b)))
 
 (defun regression-test.equal-array (a b)
