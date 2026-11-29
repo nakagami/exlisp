@@ -10,6 +10,26 @@ defmodule ExLisp.ControlAndDataFlowTest do
              3,
              4
            ]
+
+    assert ExLisp.eval("(destructuring-bind ((x . y) . w) '((a b) c) (list x y w))") == [
+             :a,
+             [:b],
+             [:c]
+           ]
+
+    assert ExLisp.eval("(destructuring-bind (w (&whole x y z)) '(1 (a b)) (list w x y z))") == [
+             1,
+             [:a, :b],
+             :a,
+             :b
+           ]
+
+    assert ExLisp.eval("(destructuring-bind (&whole (a . b) c . d) '(1 . 2) (list a b c d))") == [
+             1,
+             2,
+             1,
+             2
+           ]
   end
 
   test "multiple values: multiple-value-bind, multiple-value-list, multiple-value-setq, nth-value, multiple-value-prog1" do

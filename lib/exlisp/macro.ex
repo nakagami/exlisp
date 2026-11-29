@@ -64,11 +64,24 @@ defmodule ExLisp.Macro do
     case sym do
       :"&whole" ->
         [whole_param | remaining] = rest
-        binding = {:list, 1, [to_var_ast(whole_param), to_var_ast(whole_var)]}
 
-        do_build_bindings(remaining, curr_args_var, whole_var, step, state, all_elems, [
-          binding | acc
-        ])
+        whole_bindings =
+          if destructuring_pattern?(whole_param) do
+            {nested_bindings, _} = build_bindings(whole_param, whole_var, whole_var)
+            nested_bindings
+          else
+            [{:list, 1, [to_var_ast(whole_param), to_var_ast(whole_var)]}]
+          end
+
+        do_build_bindings(
+          remaining,
+          curr_args_var,
+          whole_var,
+          step,
+          state,
+          all_elems,
+          Enum.reverse(whole_bindings) ++ acc
+        )
 
       :"&optional" ->
         do_build_bindings(rest, curr_args_var, whole_var, step, :opt, all_elems, acc)
@@ -78,7 +91,20 @@ defmodule ExLisp.Macro do
 
         case rest_param do
           {:list, _, _} ->
-            {nested_bindings, _} = build_bindings(rest_param, curr_args_var, whole_var)
+            {nested_bindings, _} = build_bindings(rest_param, curr_args_var, curr_args_var)
+
+            do_build_bindings(
+              remaining,
+              curr_args_var,
+              whole_var,
+              step,
+              :after_rest,
+              all_elems,
+              Enum.reverse(nested_bindings) ++ acc
+            )
+
+          {:dotted_list, _, _, _} ->
+            {nested_bindings, _} = build_bindings(rest_param, curr_args_var, curr_args_var)
 
             do_build_bindings(
               remaining,
@@ -141,7 +167,24 @@ defmodule ExLisp.Macro do
                 sub_var = unique_macro_var("sub")
                 sub_binding = {:list, 1, [to_var_ast(sub_var), car_ast(curr_args_var)]}
                 next_binding = {:list, 1, [to_var_ast(next_args_var), cdr_ast(curr_args_var)]}
-                {nested_bindings, _} = build_bindings(elem, sub_var, whole_var)
+                {nested_bindings, _} = build_bindings(elem, sub_var, sub_var)
+                new_acc = [next_binding | Enum.reverse(nested_bindings)] ++ [sub_binding | acc]
+
+                do_build_bindings(
+                  rest,
+                  next_args_var,
+                  whole_var,
+                  step + 1,
+                  :req,
+                  all_elems,
+                  new_acc
+                )
+
+              {:dotted_list, _, _, _} ->
+                sub_var = unique_macro_var("sub")
+                sub_binding = {:list, 1, [to_var_ast(sub_var), car_ast(curr_args_var)]}
+                next_binding = {:list, 1, [to_var_ast(next_args_var), cdr_ast(curr_args_var)]}
+                {nested_bindings, _} = build_bindings(elem, sub_var, sub_var)
                 new_acc = [next_binding | Enum.reverse(nested_bindings)] ++ [sub_binding | acc]
 
                 do_build_bindings(
@@ -352,6 +395,12 @@ defmodule ExLisp.Macro do
   defp to_var_ast(atom) when is_atom(atom), do: {:id, 1, [Atom.to_string(atom)]}
   defp to_var_ast(str) when is_binary(str), do: {:id, 1, [str]}
   defp to_var_ast(other), do: other
+
+  defp destructuring_pattern?({:list, _, _}), do: true
+  defp destructuring_pattern?({:dotted_list, _, _, _}), do: true
+  defp destructuring_pattern?({:quoted, _, _}), do: true
+  defp destructuring_pattern?(pattern) when is_list(pattern), do: true
+  defp destructuring_pattern?(_), do: false
 
   defp param_symbol({:id, _pos, [name]}), do: LispBeam.extract_symbol_name(name)
 

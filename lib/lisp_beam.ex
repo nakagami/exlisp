@@ -7651,7 +7651,8 @@ defmodule LispBeam do
     case args do
       [pattern, expr_node | body_nodes] ->
         temp_var = {:id, 1, ["__destruct_#{unique_id()}"]}
-        bindings = build_destructuring_bindings(pattern, temp_var)
+        temp_sym = extract_symbol_name(temp_var)
+        {bindings, _} = ExLisp.Macro.build_bindings(pattern, temp_sym, temp_sym)
 
         ast =
           {:list, 1,
@@ -7667,62 +7668,6 @@ defmodule LispBeam do
         {:atom, 1, nil}
     end
   end
-
-  defp build_destructuring_bindings(pattern, src_expr) do
-    elems =
-      case pattern do
-        {:list, _pos, es} -> es
-        {:quoted, _pos, es} -> es
-        es when is_list(es) -> es
-        _ -> nil
-      end
-
-    if is_nil(elems) do
-      [{:list, 1, [pattern, src_expr]}]
-    else
-      {bindings, _} = do_build_destruct_list(elems, src_expr)
-      bindings
-    end
-  end
-
-  defp do_build_destruct_list(elems, src_expr) do
-    curr_src = {:id, 1, ["__cur_src_#{unique_id()}"]}
-    init_binding = {:list, 1, [curr_src, src_expr]}
-
-    {bindings, _} =
-      Enum.reduce(elems, {[], curr_src}, fn elem, {acc, cur} ->
-        cond do
-          is_list_node?(elem) ->
-            sub_val = {:list, 1, [{:id, 1, ["car"]}, cur]}
-            sub_bindings = build_destructuring_bindings(elem, sub_val)
-            next_cur = {:id, 1, ["__cur_src_#{unique_id()}"]}
-            step_binding = {:list, 1, [next_cur, {:list, 1, [{:id, 1, ["cdr"]}, cur]}]}
-            {acc ++ sub_bindings ++ [step_binding], next_cur}
-
-          is_dot_node?(elem) ->
-            {acc, cur}
-
-          true ->
-            val_binding = {:list, 1, [elem, {:list, 1, [{:id, 1, ["car"]}, cur]}]}
-            next_cur = {:id, 1, ["__cur_src_#{unique_id()}"]}
-            step_binding = {:list, 1, [next_cur, {:list, 1, [{:id, 1, ["cdr"]}, cur]}]}
-            {acc ++ [val_binding, step_binding], next_cur}
-        end
-      end)
-
-    {[init_binding | bindings], curr_src}
-  end
-
-  defp is_dot_node?(elem) do
-    sym_name = extract_symbol_name(elem)
-    sym_str = if is_atom(sym_name), do: Atom.to_string(sym_name), else: to_string(sym_name)
-    sym_str in [".", ":."]
-  end
-
-  defp is_list_node?({:list, _, _}), do: true
-  defp is_list_node?({:quoted, _, _}), do: true
-  defp is_list_node?(l) when is_list(l), do: true
-  defp is_list_node?(_), do: false
 
   def compile_psetq(args, local_env) do
     pairs = Enum.chunk_every(args, 2)

@@ -20,6 +20,7 @@ suites = [
   {"WHEN", "data-and-control-flow/when.lsp"},
   {"UNLESS", "data-and-control-flow/unless.lsp"},
   {"AND", "data-and-control-flow/and.lsp"},
+  {"DESTRUCTURING-BIND", "data-and-control-flow/destructuring-bind.lsp"},
   {"OR", "data-and-control-flow/or.lsp"},
   {"PROGN", "data-and-control-flow/progn.lsp"},
   {"PROG1", "data-and-control-flow/prog1.lsp"},
