@@ -702,7 +702,12 @@ target_suites =
         Map.get(
           %{
             "DO-ALL-SYMBOLS" => 0,
-            "SEARCH-STRING" => 12
+            "NUMBER-COMPARISON" => 7,
+            "NSUBSTITUTE-IF" => 0,
+            "NINTERSECTION" => 6,
+            "SEARCH-STRING" => 12,
+            "SEARCH-VECTOR" => 15,
+            "SET-DIFFERENCE" => 14
           },
           name,
           rem(index, shard_count)
