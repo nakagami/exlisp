@@ -456,8 +456,11 @@ defmodule ExLisp.Env do
   Gets the value of a variable. Raises RuntimeError when unbound.
   """
   def get_var(name) do
-    var_name = normalize_name(name)
+    get_var_normalized(normalize_name(name))
+  end
 
+  @doc false
+  def get_var_normalized(var_name) when is_atom(var_name) do
     if Process.get(:exlisp_debugger_hook_active) == true and
          var_name in [:"*debugger-hook*", :"*debugger_hook*"] do
       nil
@@ -773,6 +776,11 @@ defmodule ExLisp.Env do
       nil -> raise RuntimeError, "Undefined function: #{fun_name}"
       fun -> fun
     end
+  end
+
+  @doc false
+  def get_fun_or_nil_normalized(name) when is_atom(name) do
+    find_fun(name)
   end
 
   defp lookup_global_module_fun(fun_name) do
@@ -1287,6 +1295,11 @@ defmodule ExLisp.Env do
 
   def get_symbol_macro(name) do
     :persistent_term.get({:exlisp_symbol_macro, normalize_name(name)}, nil)
+  end
+
+  @doc false
+  def get_symbol_macro_normalized(name) when is_atom(name) do
+    :persistent_term.get({:exlisp_symbol_macro, name}, :__not_found__)
   end
 
   def has_symbol_macro?(name) do

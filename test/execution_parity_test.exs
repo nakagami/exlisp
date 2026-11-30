@@ -125,6 +125,21 @@ defmodule ExLisp.ExecutionParityTest do
     Process.delete(:exlisp_jit_threshold)
   end
 
+  test "closure invocation preserves the active package" do
+    ExLisp.eval("(defpackage :jit-package (:use :cl) (:export :active-package))")
+    ExLisp.eval("(in-package :jit-package)")
+    ExLisp.eval("(defun active-package () *package*)")
+
+    package = ExLisp.Package.find_package!("JIT-PACKAGE")
+
+    assert ExLisp.call(:active_package, []) == package
+    ExLisp.eval("(in-package :common-lisp-user)")
+    caller_package = ExLisp.Package.current_package()
+
+    assert ExLisp.call(:"jit-package:active_package", []) == package
+    assert ExLisp.Package.current_package() == caller_package
+  end
+
   test "JIT keeps closure-capturing mutated parameters interpreted" do
     Process.put(:exlisp_jit_threshold, 1)
     ExLisp.eval("(defun counter-jit (x) (lambda () (incf x)))")

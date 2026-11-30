@@ -26,17 +26,24 @@ defmodule ExLisp.Runtime do
   def invoke_fn(%ExLisp.Closure{fun: fun, package: package}, args) do
     norm_args = args |> normalize_raw_args() |> Enum.map(&unwrap_mv_primary/1)
 
-    if package do
-      previous = ExLisp.Package.current_package()
+    if package && ExLisp.Package.current_package() != package do
+      previous_package = ExLisp.Package.current_package()
+      previous_cache = Process.get(:exlisp_current_package, :undefined)
+      target_package = ExLisp.Package.find_package!(package)
 
       try do
-        ExLisp.Package.set_current_package(package)
-        fun.(norm_args)
+        ExLisp.Env.with_special_bindings([{:"*package*", target_package}], fn ->
+          Process.put(:exlisp_current_package, target_package.name)
+          fun.(norm_args)
+        end)
       after
-        if ExLisp.Package.find_package(previous) do
-          ExLisp.Package.set_current_package(previous)
-        else
-          ExLisp.Package.set_current_package(package)
+        case previous_cache do
+          :undefined -> Process.delete(:exlisp_current_package)
+          value -> Process.put(:exlisp_current_package, value)
+        end
+
+        unless ExLisp.Package.find_package(previous_package) do
+          ExLisp.Package.set_current_package(target_package)
         end
       end
     else

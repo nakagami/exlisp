@@ -142,7 +142,7 @@ defmodule ExLisp.Evaluator do
           case binding do
             {:box, ref} ->
               case :erlang.get(ref) do
-                :undefined -> Env.get_var(sym)
+                :undefined -> Env.get_var_normalized(sym)
                 val -> val
               end
 
@@ -154,7 +154,7 @@ defmodule ExLisp.Evaluator do
 
             {:mutated, v_name} ->
               case :erlang.get(v_name) do
-                :undefined -> Env.get_var(sym)
+                :undefined -> Env.get_var_normalized(sym)
                 val -> val
               end
 
@@ -166,30 +166,28 @@ defmodule ExLisp.Evaluator do
           eval(expansion, env)
 
         _ ->
-          cond do
-            sym in [nil, :t, :T] ->
-              if sym == nil, do: nil, else: :t
+          if sym in [nil, :t, :T] do
+            if sym == nil, do: nil, else: :t
+          else
+            case Env.get_symbol_macro_normalized(sym) do
+              :__not_found__ ->
+                cond do
+                  keyword_symbol?(sym) ->
+                    sym
 
-            Env.has_symbol_macro?(sym) ->
-              eval(Env.get_symbol_macro(sym), env)
+                  true ->
+                    case :erlang.get(sym) do
+                      :undefined ->
+                        Env.get_var_normalized(sym)
 
-            keyword_symbol?(sym) ->
-              sym
+                      val ->
+                        val
+                    end
+                end
 
-            true ->
-              case :erlang.get(sym) do
-                :undefined ->
-                  case Env.get_var(sym) do
-                    :unbound ->
-                      raise RuntimeError, "Unbound variable: #{inspect(sym)}"
-
-                    val ->
-                      val
-                  end
-
-                val ->
-                  val
-              end
+              expansion ->
+                eval(expansion, env)
+            end
           end
       end
 
@@ -1725,26 +1723,32 @@ defmodule ExLisp.Evaluator do
       _ ->
         case :persistent_term.get({:exlisp_fun, op}, :__not_found__) do
           :__not_found__ ->
-            if Env.has_fun?(op) do
-              Env.get_fun(op) |> Builtins.invoke_fn(args)
-            else
-              case BuiltinFunction.visible_canonical_name(op) do
-                {:ok, canonical} ->
-                  Builtins.dispatch_builtin(canonical, args)
+            case Env.get_fun_or_nil_normalized(op) do
+              nil ->
+                case BuiltinFunction.visible_canonical_name(op) do
+                  {:ok, canonical} ->
+                    Builtins.dispatch_builtin(canonical, args)
 
-                :error ->
-                  case inherited_builtin_name(op) do
-                    {:ok, inherited} ->
-                      Builtins.dispatch_builtin(inherited, args)
+                  :error ->
+                    case inherited_builtin_name(op) do
+                      {:ok, inherited} ->
+                        Builtins.dispatch_builtin(inherited, args)
 
-                    :error ->
-                      if op == nil do
-                        raise RuntimeError, "Invalid function: nil"
-                      else
-                        Builtins.invoke_fn(op, args)
-                      end
-                  end
-              end
+                      :error ->
+                        if op == nil do
+                          raise RuntimeError, "Invalid function: nil"
+                        else
+                          Builtins.invoke_fn(op, args)
+                        end
+                    end
+                end
+
+              fun ->
+                if Process.get(:exlisp_jit_disabled, false) do
+                  ExLisp.Runtime.invoke_fn(fun, args)
+                else
+                  ExLisp.JIT.invoke(op, fun, args)
+                end
             end
 
           fun_val ->
