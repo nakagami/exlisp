@@ -13,7 +13,7 @@ defmodule ExLisp.JIT do
     if enabled?() and eligible?(fun) do
       maybe_compile_and_invoke(name, fun, args)
     else
-      ExLisp.Builtins.invoke_fn(fun, args)
+      ExLisp.Runtime.invoke_fn(fun, args)
     end
   end
 
@@ -41,16 +41,16 @@ defmodule ExLisp.JIT do
 
     cond do
       ast == nil ->
-        ExLisp.Builtins.invoke_fn(fun, args)
+        ExLisp.Runtime.invoke_fn(fun, args)
 
       not safely_compilable?(ast) ->
-        ExLisp.Builtins.invoke_fn(fun, args)
+        ExLisp.Runtime.invoke_fn(fun, args)
 
       failed?(normalized, ast, fun) ->
-        ExLisp.Builtins.invoke_fn(fun, args)
+        ExLisp.Runtime.invoke_fn(fun, args)
 
       compiled_fun = cached_compiled_fun(normalized, ast, fun) ->
-        ExLisp.Builtins.invoke_fn(compiled_fun, args)
+        ExLisp.Runtime.invoke_fn(compiled_fun, args)
 
       true ->
         counter_key = {@counter_tag, normalized, ast, fun}
@@ -60,7 +60,7 @@ defmodule ExLisp.JIT do
         if count >= threshold() or hot_loop?(ast, args) do
           compile_and_invoke(normalized, ast, fun, args)
         else
-          ExLisp.Builtins.invoke_fn(fun, args)
+          ExLisp.Runtime.invoke_fn(fun, args)
         end
     end
   end
@@ -88,8 +88,8 @@ defmodule ExLisp.JIT do
       end
 
     case compile_result do
-      {:ok, compiled_fun} -> ExLisp.Builtins.invoke_fn(compiled_fun, args)
-      :error -> ExLisp.Builtins.invoke_fn(original_fun, args)
+      {:ok, compiled_fun} -> ExLisp.Runtime.invoke_fn(compiled_fun, args)
+      :error -> ExLisp.Runtime.invoke_fn(original_fun, args)
     end
   end
 

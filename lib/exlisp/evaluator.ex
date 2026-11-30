@@ -1748,7 +1748,11 @@ defmodule ExLisp.Evaluator do
             end
 
           fun_val ->
-            ExLisp.JIT.invoke(op, fun_val, args)
+            if Process.get(:exlisp_jit_disabled, false) do
+              ExLisp.Runtime.invoke_fn(fun_val, args)
+            else
+              ExLisp.JIT.invoke(op, fun_val, args)
+            end
         end
     end
   end
