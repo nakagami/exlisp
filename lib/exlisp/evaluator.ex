@@ -2050,7 +2050,8 @@ defmodule ExLisp.Evaluator do
         val = eval(val_node, env) |> Builtins.unwrap_mv_primary()
 
         case Map.get(env, var_sym) do
-          box when is_tuple(box) and elem(box, 0) == :box -> :erlang.put(elem(box, 1), val)
+          {:box, ref} -> :erlang.put(ref, val)
+          {:box, ref, _default} -> :erlang.put(ref, val)
           _ -> Env.set_var(var_sym, val)
         end
 
@@ -2073,7 +2074,8 @@ defmodule ExLisp.Evaluator do
             val = eval(val_node, env) |> Builtins.unwrap_mv_primary()
 
             case Map.get(env, var_sym) do
-              box when is_tuple(box) and elem(box, 0) == :box -> :erlang.put(elem(box, 1), val)
+              {:box, ref} -> :erlang.put(ref, val)
+              {:box, ref, _default} -> :erlang.put(ref, val)
               _ -> Env.set_var(var_sym, val)
             end
 
