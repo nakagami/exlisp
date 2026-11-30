@@ -140,6 +140,90 @@ defmodule ExLisp.ExecutionParityTest do
     Process.delete(:exlisp_jit_threshold)
   end
 
+  test "JIT compiles long first-call loops but leaves short loops interpreted" do
+    Process.put(:exlisp_jit_loop_threshold, 1_000)
+
+    ExLisp.eval("""
+    (defun adaptive-loop (n)
+      (let ((sum 0))
+        (dotimes (i n sum)
+          (incf sum i))))
+    """)
+
+    assert ExLisp.call(:adaptive_loop, [100]) == 4_950
+    refute ExLisp.JIT.compiled?(:adaptive_loop)
+
+    assert ExLisp.call(:adaptive_loop, [1_000]) == 499_500
+    assert ExLisp.JIT.compiled?(:adaptive_loop)
+  after
+    Process.delete(:exlisp_jit_loop_threshold)
+  end
+
+  test "JIT ignores loop forms hidden behind quote" do
+    Process.put(:exlisp_jit_loop_threshold, 1)
+
+    ExLisp.eval("""
+    (defun quoted-loop ()
+      '(dotimes (i 100000) i))
+    """)
+
+    assert ExLisp.call(:quoted_loop, []) == [:dotimes, [:i, 100_000], :i]
+    refute ExLisp.JIT.compiled?(:quoted_loop)
+  after
+    Process.delete(:exlisp_jit_loop_threshold)
+  end
+
+  test "JIT estimates loops through let bindings and arithmetic" do
+    Process.put(:exlisp_jit_loop_threshold, 1_000)
+
+    ExLisp.eval("""
+    (defun derived-loop (n)
+      (let* ((base n)
+             (count (+ base n)))
+        (dotimes (i count nil)
+          i)))
+    """)
+
+    assert ExLisp.call(:derived_loop, [499]) == nil
+    refute ExLisp.JIT.compiled?(:derived_loop)
+
+    assert ExLisp.call(:derived_loop, [500]) == nil
+    assert ExLisp.JIT.compiled?(:derived_loop)
+  after
+    Process.delete(:exlisp_jit_loop_threshold)
+  end
+
+  test "JIT estimates dolist work from local list values" do
+    Process.put(:exlisp_jit_loop_threshold, 3)
+
+    ExLisp.eval("""
+    (defun list-loop ()
+      (let ((items (list 1 2 3)))
+        (dolist (item items nil)
+          item)))
+    """)
+
+    assert ExLisp.call(:list_loop, []) == nil
+    assert ExLisp.JIT.compiled?(:list_loop)
+  after
+    Process.delete(:exlisp_jit_loop_threshold)
+  end
+
+  test "JIT does not estimate loop work from unrelated list arguments" do
+    Process.put(:exlisp_jit_loop_threshold, 20)
+
+    ExLisp.eval("""
+    (defun short-loop-with-list (items)
+      (dotimes (i 10 nil)
+        (car items)))
+    """)
+
+    assert ExLisp.call(:short_loop_with_list, [List.duplicate(1, 100)]) == nil
+    refute ExLisp.JIT.compiled?(:short_loop_with_list)
+  after
+    Process.delete(:exlisp_jit_loop_threshold)
+  end
+
   defp parity_result(source, function, args, setup_source \\ "") do
     ExLisp.Env.reset()
     eval_source(setup_source)

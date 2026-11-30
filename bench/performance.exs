@@ -18,7 +18,6 @@ defmodule ExLisp.PerformanceBenchmark do
 
   def run do
     ExLisp.Env.reset()
-    load_interpreter_source()
 
     {:ok, compiled_module, _binary} =
       ExLisp.Compiler.compile_string(
@@ -49,31 +48,54 @@ defmodule ExLisp.PerformanceBenchmark do
       end
 
     IO.puts("ExLisp performance baseline (median of #{repetitions})")
-    IO.puts(String.duplicate("=", 76))
+    IO.puts(String.duplicate("=", 112))
 
     Enum.each(cases, fn {label, function, args} ->
+      reset_interpreter()
+
       interpreted =
         ExLisp.JIT.with_disabled(fn ->
           benchmark(repetitions, fn -> ExLisp.call(function, args) end)
         end)
 
+      jit_cold =
+        benchmark_with_setup(
+          repetitions,
+          &reset_interpreter/0,
+          fn -> ExLisp.call(function, args) end
+        )
+
+      jit_warm = benchmark(repetitions, fn -> ExLisp.call(function, args) end)
       compiled = benchmark(repetitions, fn -> apply(compiled_module, function, args) end)
 
-      if interpreted.result != compiled.result do
-        raise "#{label} produced different interpreter and compiled results"
+      results = [interpreted.result, jit_cold.result, jit_warm.result, compiled.result]
+
+      if length(Enum.uniq(results)) != 1 do
+        raise "#{label} produced different interpreter, JIT, and compiled results"
       end
 
-      speedup = interpreted.time_us / max(compiled.time_us, 1)
+      jit_speedup = interpreted.time_us / max(jit_warm.time_us, 1)
+      compiled_speedup = interpreted.time_us / max(compiled.time_us, 1)
 
       IO.puts(
         String.pad_trailing(label, 24) <>
           " interpreter " <>
           format_time(interpreted.time_us) <>
+          "  JIT cold " <>
+          format_time(jit_cold.time_us) <>
+          "  JIT warm " <>
+          format_time(jit_warm.time_us) <>
+          " (#{Float.round(jit_speedup, 1)}x)" <>
           "  compiled " <>
           format_time(compiled.time_us) <>
-          "  speedup #{Float.round(speedup, 1)}x"
+          " (#{Float.round(compiled_speedup, 1)}x)"
       )
     end)
+  end
+
+  defp reset_interpreter do
+    ExLisp.Env.reset()
+    load_interpreter_source()
   end
 
   defp load_interpreter_source do
@@ -84,13 +106,26 @@ defmodule ExLisp.PerformanceBenchmark do
 
   defp benchmark(repetitions, fun) do
     fun.()
+    run_benchmark(repetitions, fun)
+  end
 
+  defp benchmark_with_setup(repetitions, setup, fun) do
     results =
       Enum.map(1..repetitions, fn _ ->
+        setup.()
         {time_us, result} = :timer.tc(fun)
         {time_us, result}
       end)
 
+    summarize(results)
+  end
+
+  defp run_benchmark(repetitions, fun) do
+    results = Enum.map(1..repetitions, fn _ -> :timer.tc(fun) end)
+    summarize(results)
+  end
+
+  defp summarize(results) do
     times = results |> Enum.map(&elem(&1, 0)) |> Enum.sort()
     %{time_us: Enum.at(times, div(length(times), 2)), result: results |> hd() |> elem(1)}
   end

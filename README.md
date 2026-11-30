@@ -365,8 +365,8 @@ without evaluating the function a second time.
 
 ### Performance Baseline
 
-The dependency-free benchmark compares interpreted and explicitly compiled
-execution:
+The dependency-free benchmark compares interpreted, cold/warm JIT, and
+explicitly compiled execution:
 
 ```bash
 mix run bench/performance.exs
@@ -376,6 +376,9 @@ EXLISP_BENCH_FAST=1 mix run bench/performance.exs
 
 # Override the median sample count
 EXLISP_BENCH_REPETITIONS=5 mix run bench/performance.exs
+
+# Compile functions early when a dotimes/dolist workload reaches this size
+EXLISP_JIT_LOOP_THRESHOLD=20000 mix run bench/performance.exs
 ```
 
 ## Limitations and Notes
