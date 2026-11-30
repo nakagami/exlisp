@@ -4,7 +4,7 @@ defmodule ExLisp.JIT do
   require Logger
 
   @default_threshold 32
-  @default_loop_threshold 20_000
+  @default_loop_threshold 5_000
   @counter_tag :exlisp_jit_counter
   @compiled_tag :exlisp_jit_compiled
   @failed_tag :exlisp_jit_failed

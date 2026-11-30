@@ -358,6 +358,10 @@ repeated calls. The default threshold is 32 calls. Set
 EXLISP_JIT_THRESHOLD=8 exlisp script.lisp
 ```
 
+Functions containing a statically estimable `dotimes` or `dolist` loop are also
+compiled when their estimated work reaches 5,000 iterations. Set
+`EXLISP_JIT_LOOP_THRESHOLD` to a positive integer to tune that threshold.
+
 Redefining a Lisp function invalidates its cached compiled version. If BEAM
 compilation is not possible, ExLisp reports a warning and keeps using the
 interpreted function. Runtime errors from compiled functions are propagated
@@ -378,7 +382,7 @@ EXLISP_BENCH_FAST=1 mix run bench/performance.exs
 EXLISP_BENCH_REPETITIONS=5 mix run bench/performance.exs
 
 # Compile functions early when a dotimes/dolist workload reaches this size
-EXLISP_JIT_LOOP_THRESHOLD=20000 mix run bench/performance.exs
+EXLISP_JIT_LOOP_THRESHOLD=5000 mix run bench/performance.exs
 ```
 
 ## Limitations and Notes
