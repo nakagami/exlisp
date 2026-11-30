@@ -11,7 +11,15 @@ defmodule ExLisp.JIT do
 
   def invoke(name, fun, args) do
     if enabled?() and eligible?(fun) do
-      maybe_compile_and_invoke(name, fun, args)
+      normalized = ExLisp.Env.normalize_name(name)
+
+      case :persistent_term.get({@compiled_tag, normalized}, nil) do
+        {_ast, ^fun} ->
+          ExLisp.Runtime.invoke_fn(fun, args)
+
+        _ ->
+          maybe_compile_and_invoke(normalized, fun, args)
+      end
     else
       ExLisp.Runtime.invoke_fn(fun, args)
     end
@@ -35,8 +43,7 @@ defmodule ExLisp.JIT do
     end
   end
 
-  defp maybe_compile_and_invoke(name, fun, args) do
-    normalized = ExLisp.Env.normalize_name(name)
+  defp maybe_compile_and_invoke(normalized, fun, args) do
     ast = ExLisp.Env.get_fun_ast_for(normalized, fun)
 
     cond do
