@@ -1747,7 +1747,7 @@ defmodule ExLisp.Evaluator do
                 if Process.get(:exlisp_jit_disabled, false) do
                   ExLisp.Runtime.invoke_fn(fun, args)
                 else
-                  ExLisp.JIT.invoke(op, fun, args)
+                  ExLisp.JIT.invoke_normalized(op, fun, args)
                 end
             end
 
@@ -1755,7 +1755,7 @@ defmodule ExLisp.Evaluator do
             if Process.get(:exlisp_jit_disabled, false) do
               ExLisp.Runtime.invoke_fn(fun_val, args)
             else
-              ExLisp.JIT.invoke(op, fun_val, args)
+              ExLisp.JIT.invoke_normalized(op, fun_val, args)
             end
         end
     end

@@ -10,9 +10,12 @@ defmodule ExLisp.JIT do
   @failed_tag :exlisp_jit_failed
 
   def invoke(name, fun, args) do
-    if enabled?() and eligible?(fun) do
-      normalized = ExLisp.Env.normalize_name(name)
+    invoke_normalized(ExLisp.Env.normalize_name(name), fun, args)
+  end
 
+  @doc false
+  def invoke_normalized(normalized, fun, args) do
+    if enabled?() and eligible?(fun) do
       case :persistent_term.get({@compiled_tag, normalized}, nil) do
         {_ast, ^fun} ->
           ExLisp.Runtime.invoke_fn(fun, args)

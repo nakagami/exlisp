@@ -904,6 +904,13 @@ defmodule ExLisp.Env do
   end
 
   defp find_fun(fun_name) do
+    case :persistent_term.get({:exlisp_fun, fun_name}, :__not_found__) do
+      :__not_found__ -> find_fun_cached(fun_name)
+      fun -> fun
+    end
+  end
+
+  defp find_fun_cached(fun_name) do
     revision = :persistent_term.get(@fun_revision_key, 0)
     package = ExLisp.Package.current_package()
     callsite = Process.get(:exlisp_macro_callsite_package)
@@ -961,7 +968,7 @@ defmodule ExLisp.Env do
   def call_fun(name, args) when is_list(args) do
     fun_name = normalize_name(name)
     fun = get_fun(fun_name)
-    ExLisp.JIT.invoke(fun_name, fun, args)
+    ExLisp.JIT.invoke_normalized(fun_name, fun, args)
   end
 
   @doc """
