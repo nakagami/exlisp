@@ -111,7 +111,6 @@ jobs:
     name: ANSI strict tests (${{ matrix.shard }}/16)
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    continue-on-error: true
     env:
       ANSI_TEST_REF: b9536e286dcff1c221c8aa8aa235e45d1cfc4b4b
 
@@ -151,6 +150,7 @@ jobs:
           git -C ../ansi-test checkout --detach FETCH_HEAD
 
       - name: Run strict ANSI test shard
+        continue-on-error: true
         run: mix run run_ansi_test.exs
         env:
           ANSI_TEST_DIR: ../ansi-test
