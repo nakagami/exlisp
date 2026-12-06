@@ -610,57 +610,62 @@ defmodule LispBeam do
         _ -> nil
       end)
 
-    cond do
-      renamed != nil ->
-        {:var, 1, renamed}
+    value_expr =
+      cond do
+        renamed != nil ->
+          {:var, 1, renamed}
 
-      MapSet.member?(local_env, {:mutated, var_atom}) ->
-        lex_var = :"V_lex_#{unique_id()}"
+        MapSet.member?(local_env, {:mutated, var_atom}) ->
+          lex_var = :"V_lex_#{unique_id()}"
 
-        {:case, 1,
-         {:call, 1, {:remote, 1, {:atom, 1, :erlang}, {:atom, 1, :get}}, [{:atom, 1, var_atom}]},
-         [
-           {:clause, 1, [{:atom, 1, :undefined}], [], [{:var, 1, erl_var_name(var_atom)}]},
-           {:clause, 1, [{:var, 1, lex_var}], [], [{:var, 1, lex_var}]}
-         ]}
+          {:case, 1,
+           {:call, 1, {:remote, 1, {:atom, 1, :erlang}, {:atom, 1, :get}},
+            [{:atom, 1, var_atom}]},
+           [
+             {:clause, 1, [{:atom, 1, :undefined}], [], [{:var, 1, erl_var_name(var_atom)}]},
+             {:clause, 1, [{:var, 1, lex_var}], [], [{:var, 1, lex_var}]}
+           ]}
 
-      MapSet.member?(local_env, var_atom) ->
-        {:var, 1, erl_var_name(var_atom)}
+        MapSet.member?(local_env, var_atom) ->
+          {:var, 1, erl_var_name(var_atom)}
 
-      ExLisp.Env.has_symbol_macro?(var_atom) ->
-        compile_expr(ExLisp.Env.get_symbol_macro(var_atom), local_env)
+        ExLisp.Env.has_symbol_macro?(var_atom) ->
+          compile_expr(ExLisp.Env.get_symbol_macro(var_atom), local_env)
 
-      var_atom == :_cl_1plus_ ->
-        {:atom, 1, :"1+"}
+        var_atom == :_cl_1plus_ ->
+          {:atom, 1, :"1+"}
 
-      var_atom == :_cl_1minus_ ->
-        {:atom, 1, :"1-"}
+        var_atom == :_cl_1minus_ ->
+          {:atom, 1, :"1-"}
 
-      var_atom == :_cl_lt_ ->
-        {:atom, 1, :<}
+        var_atom == :_cl_lt_ ->
+          {:atom, 1, :<}
 
-      var_atom == :_cl_lte_ ->
-        {:atom, 1, :<=}
+        var_atom == :_cl_lte_ ->
+          {:atom, 1, :<=}
 
-      var_atom == :_cl_gt_ ->
-        {:atom, 1, :>}
+        var_atom == :_cl_gt_ ->
+          {:atom, 1, :>}
 
-      var_atom == :_cl_gte_ ->
-        {:atom, 1, :>=}
+        var_atom == :_cl_gte_ ->
+          {:atom, 1, :>=}
 
-      var_atom == :_cl_string_eq_ ->
-        {:atom, 1, :"string="}
+        var_atom == :_cl_string_eq_ ->
+          {:atom, 1, :"string="}
 
-      var_atom == :_cl_string_neq_ ->
-        {:atom, 1, :"string/="}
+        var_atom == :_cl_string_neq_ ->
+          {:atom, 1, :"string/="}
 
-      var_atom == :_cl_char_eq_ ->
-        {:atom, 1, :"char="}
+        var_atom == :_cl_char_eq_ ->
+          {:atom, 1, :"char="}
 
-      true ->
-        {:call, 1, {:remote, 1, {:atom, 1, ExLisp.Env}, {:atom, 1, :get_var}},
-         [{:atom, 1, var_atom}]}
-    end
+        true ->
+          {:call, 1, {:remote, 1, {:atom, 1, ExLisp.Env}, {:atom, 1, :get_var}},
+           [{:atom, 1, var_atom}]}
+      end
+
+    {:call, 1, {:remote, 1, {:atom, 1, ExLisp.MutableCons}, {:atom, 1, :resolve_cell}},
+     [value_expr]}
   end
 
   # --- Compilation of operators and special forms ---

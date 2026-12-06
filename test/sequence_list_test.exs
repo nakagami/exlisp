@@ -8,6 +8,13 @@ defmodule ExLisp.SequenceListTest do
                     (copied (copy-alist orig)))
                (equal orig copied))
              """) == :t
+
+      assert ExLisp.eval("""
+             (let* ((orig '((a . b) (c . d)))
+                    (copied (copy-alist orig)))
+               (and (not (eq (car orig) (car copied)))
+                    (eq (cdr (car orig)) (cdr (car copied)))))
+             """) == :t
     end
 
     test "pairlis" do
@@ -90,6 +97,20 @@ defmodule ExLisp.SequenceListTest do
       assert ExLisp.eval("""
              (map-into (list 1 2 3 4) #'+ '(1 2 3 4) '(10 20 30 40))
              """) == [11, 22, 33, 44]
+    end
+
+    test "destructive sequence operations update their argument" do
+      assert ExLisp.eval("""
+             (let ((x (copy-seq '(a b a c))))
+               (nsubstitute 'b 'a x)
+               x)
+             """) == [:b, :b, :b, :c]
+
+      assert ExLisp.eval("""
+             (let ((x (copy-seq '(a b c d e))))
+               (replace x '(x y) :start1 2)
+               x)
+             """) == [:a, :b, :x, :y, :e]
     end
 
     test "map-into on vectors" do

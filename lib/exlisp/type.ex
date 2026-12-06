@@ -933,6 +933,10 @@ defmodule ExLisp.Type do
       t1_norm in [:t, :common, :*] and complementary_union?(t2_norm) ->
         true
 
+      match?([:member | _], t1_norm) ->
+        [:member | members] = t1_norm
+        Enum.all?(members, &do_typep(&1, t2_norm))
+
       (is_nil(t2_norm) or t2_norm in [nil, :null]) and contradictory_intersection?(t1_norm) ->
         true
 

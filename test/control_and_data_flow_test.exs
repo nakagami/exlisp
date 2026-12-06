@@ -143,6 +143,13 @@ defmodule ExLisp.ControlAndDataFlowTest do
 
     assert ExLisp.eval(code_mv_setq) == [100, 200]
 
+    assert ExLisp.eval("""
+           (let ((i 0) (x (list nil)))
+             (symbol-macrolet ((y (car (progn (incf i) x))))
+               (multiple-value-setq (y) i))
+             x)
+           """) == [1]
+
     assert ExLisp.eval("(nth-value 0 (values 10 20 30))") == 10
     assert ExLisp.eval("(nth-value 1 (values 10 20 30))") == 20
     assert ExLisp.eval("(nth-value 2 (values 10 20 30))") == 30

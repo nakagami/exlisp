@@ -1043,27 +1043,30 @@ defmodule ExLisp.Evaluator do
       op when op in [:multiple_value_setq, :_cl_multiple_value_setq_, :"multiple-value-setq"] ->
         case args do
           [vars_node, form | _] ->
-            var_names = LispBeam.extract_param_names(vars_node)
+            place_nodes =
+              case vars_node do
+                {:list, _, nodes} -> nodes
+                {:quoted, _, nodes} -> nodes
+                nodes when is_list(nodes) -> nodes
+                _ -> []
+              end
+
+            setters =
+              Enum.map(place_nodes, fn place ->
+                {_getter, setter} = get_setf_expansion(place, env)
+                setter
+              end)
+
             mv_res = eval(rewrite_mv_form(form), env)
             vals_list = extract_values(mv_res)
 
             padded =
-              vals_list ++ List.duplicate(nil, max(0, length(var_names) - length(vals_list)))
+              vals_list ++ List.duplicate(nil, max(0, length(setters) - length(vals_list)))
 
-            Enum.zip(var_names, padded)
-            |> Enum.each(fn {var, val} ->
-              cond do
-                Map.has_key?(env, {:symbol_macro, var}) ->
-                  place_ast = Map.get(env, {:symbol_macro, var})
-                  do_eval_setf_place(place_ast, val, env)
-
-                true ->
-                  case Map.get(env, var) do
-                    {:box, ref} -> :erlang.put(ref, val)
-                    {:box, ref, _} -> :erlang.put(ref, val)
-                    _ -> Env.set_var(var, val)
-                  end
-              end
+            setters
+            |> Enum.zip(padded)
+            |> Enum.each(fn {setter, val} ->
+              invoke_setf_setter(setter, val, Builtins.unwrap_mv_primary(val))
             end)
 
             List.first(vals_list)

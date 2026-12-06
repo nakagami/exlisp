@@ -413,6 +413,7 @@ defmodule ExLisp.Builtins do
       :stringp -> stringp(unwrap_mv_primary(a))
       :characterp -> characterp(unwrap_mv_primary(a))
       :functionp -> functionp(unwrap_mv_primary(a))
+      :boundp -> boundp(unwrap_mv_primary(a))
       :length -> length(unwrap_mv_primary(a))
       :reverse -> reverse(unwrap_mv_primary(a))
       :nreverse -> nreverse(unwrap_mv_primary(a))
@@ -793,18 +794,22 @@ defmodule ExLisp.Builtins do
       _ ->
         arity = length(args)
 
-        cond do
-          MapSet.member?(@variadic_builtins, name) ->
-            Kernel.apply(__MODULE__, name, [args])
+        if name == :boundp do
+          ExLisp.Condition.error(:program_error, "BOUNDP requires 1 argument")
+        else
+          cond do
+            MapSet.member?(@variadic_builtins, name) ->
+              Kernel.apply(__MODULE__, name, [args])
 
-          function_exported?(__MODULE__, name, arity) ->
-            Kernel.apply(__MODULE__, name, args)
+            function_exported?(__MODULE__, name, arity) ->
+              Kernel.apply(__MODULE__, name, args)
 
-          function_exported?(__MODULE__, name, 1) ->
-            Kernel.apply(__MODULE__, name, [args])
+            function_exported?(__MODULE__, name, 1) ->
+              Kernel.apply(__MODULE__, name, [args])
 
-          true ->
-            raise ArgumentError, "Cannot invoke builtin: #{name} with #{arity} arguments"
+            true ->
+              raise ArgumentError, "Cannot invoke builtin: #{name} with #{arity} arguments"
+          end
         end
     end
   end
@@ -2260,7 +2265,16 @@ defmodule ExLisp.Builtins do
     if String.starts_with?(str, "#:") do
       nil
     else
-      ExLisp.Env.keyword?(x) |> lisp_bool()
+      norm = normalize_sym_prop(x)
+
+      common_lisp_non_variable? =
+        BuiltinFunction.visible_builtin?(norm) or special_operator_p(norm) == :t or
+          norm in [:case, :inline, :method, :random_state, :safety, :shadow, :type]
+
+      (Process.get({:exlisp_symbol_package, x}) == "KEYWORD" or
+         String.starts_with?(str, ":") or
+         (ExLisp.Env.keyword?(x) and not common_lisp_non_variable?))
+      |> lisp_bool()
     end
   end
 
@@ -2370,18 +2384,26 @@ defmodule ExLisp.Builtins do
 
   def boundp(sym) when is_atom(sym) do
     str = Atom.to_string(sym)
+    norm = normalize_sym_prop(sym)
 
-    if String.starts_with?(str, ":") or
-         (String.starts_with?(str, "#:UNINTERNED") == false and ExLisp.Env.keyword?(sym)) do
+    function_or_declaration? =
+      BuiltinFunction.visible_builtin?(norm) or special_operator_p(norm) == :t or
+        norm in [:case, :inline, :method, :random_state, :safety, :shadow, :type]
+
+    keyword_symbol? =
+      String.starts_with?(str, ":") or Process.get({:exlisp_symbol_package, sym}) == "KEYWORD" or
+        (ExLisp.Env.keyword?(sym) and not function_or_declaration?)
+
+    if keyword_symbol? do
       :t
     else
-      norm = normalize_sym_prop(sym)
-      (norm in [:t, nil] or ExLisp.Env.has_var?(norm)) |> lisp_bool()
+      (norm in [:t, nil] or (not function_or_declaration? and ExLisp.Env.has_var?(norm)))
+      |> lisp_bool()
     end
   end
 
   def boundp(other) do
-    raise ArgumentError, "boundp requires a symbol argument, got: #{inspect(other)}"
+    ExLisp.Condition.error(:type_error, datum: other, expected_type: :symbol)
   end
 
   def fboundp(sym) do
@@ -2747,14 +2769,10 @@ defmodule ExLisp.Builtins do
         single
 
       _ ->
-        result = nconc_result(norm_lists)
-        leading = Enum.drop(norm_lists, -1)
+        {result, replacements} = nconc_replacements(norm_lists)
 
-        leading
-        |> Enum.with_index()
-        |> Enum.each(fn {original, index} ->
-          suffix = nconc_result(Enum.drop(norm_lists, index))
-          ExLisp.MutableCons.replace(original, suffix)
+        Enum.each(replacements, fn {original, replacement} ->
+          ExLisp.MutableCons.replace(original, replacement)
         end)
 
         result
@@ -2765,22 +2783,19 @@ defmodule ExLisp.Builtins do
   def nconc(a, b, c), do: nconc([a, b, c])
   def nconc(a, b, c, d), do: nconc([a, b, c, d])
 
-  defp nconc_result(norm_lists) do
+  defp nconc_replacements(norm_lists) do
     [last | rev_leading] = Enum.reverse(norm_lists)
-    leading = Enum.reverse(rev_leading)
 
-    Enum.reduce(Enum.reverse(leading), last, fn list, acc ->
-      cond do
-        list in [nil, []] ->
-          acc
+    Enum.reduce(rev_leading, {last, []}, fn list, {suffix, replacements} ->
+      if list in [nil, []] do
+        {suffix, replacements}
+      else
+        combined =
+          list
+          |> collect_cars_for_nconc([])
+          |> Enum.reduce(suffix, fn elem, tail -> [elem | tail] end)
 
-        is_list(list) ->
-          cars = collect_cars_for_nconc(list, [])
-          Enum.reduce(cars, acc, fn elem, tail -> [elem | tail] end)
-
-        true ->
-          raise ArgumentError,
-                "nconc requires list arguments except possibly the last, got: #{inspect(list)}"
+        {combined, [{list, combined} | replacements]}
       end
     end)
   end
@@ -2969,13 +2984,13 @@ defmodule ExLisp.Builtins do
         last(list, n)
 
       [_, n] when is_integer(n) and n < 0 ->
-        raise ArgumentError, "last n cannot be negative"
+        ExLisp.Condition.error(:type_error, datum: n, expected_type: [:integer, 0, :*])
 
       [_, n] ->
-        raise ArgumentError, "last requires a non-negative integer n, got: #{inspect(n)}"
+        ExLisp.Condition.error(:type_error, datum: n, expected_type: [:integer, 0, :*])
 
       _ ->
-        raise ArgumentError, "last requires 1 or 2 arguments"
+        ExLisp.Condition.error(:program_error, "LAST requires 1 or 2 arguments")
     end
   end
 
@@ -2984,7 +2999,7 @@ defmodule ExLisp.Builtins do
 
   def last(list, n) when is_integer(n) and n >= 0 do
     if not is_list(list) do
-      raise ArgumentError, "last requires a list, got: #{inspect(list)}"
+      ExLisp.Condition.error(:type_error, datum: list, expected_type: :list)
     end
 
     {tails, terminal} = collect_tails(list, [])
@@ -2998,11 +3013,11 @@ defmodule ExLisp.Builtins do
   end
 
   def last(_list, n) when is_integer(n) and n < 0 do
-    raise ArgumentError, "last n cannot be negative"
+    ExLisp.Condition.error(:type_error, datum: n, expected_type: [:integer, 0, :*])
   end
 
   def last(_list, n) do
-    raise ArgumentError, "last requires a non-negative integer n, got: #{inspect(n)}"
+    ExLisp.Condition.error(:type_error, datum: n, expected_type: [:integer, 0, :*])
   end
 
   defp collect_tails([_ | tail] = cons, acc) when is_list(tail) do
@@ -3073,9 +3088,45 @@ defmodule ExLisp.Builtins do
     Enum.reverse(acc)
   end
 
-  def nbutlast(args) when is_list(args), do: butlast(args)
-  def nbutlast(list), do: butlast(list)
-  def nbutlast(list, n), do: butlast(list, n)
+  def nbutlast(args) when is_list(args) do
+    case args do
+      [list] -> nbutlast(list, 1)
+      [list, n] -> nbutlast(list, n)
+      _ -> ExLisp.Condition.error(:program_error, "NBUTLAST requires one or two arguments")
+    end
+  end
+
+  def nbutlast(list), do: nbutlast(list, 1)
+
+  def nbutlast(list, n) when is_integer(n) and n >= 0 and (is_list(list) or is_nil(list)) do
+    resolved = ExLisp.MutableCons.resolve(list || [])
+    len = cons_cell_length(resolved)
+
+    cond do
+      n == 0 ->
+        list
+
+      n >= len ->
+        nil
+
+      true ->
+        cut_cell = nthcdr(len - n - 1, resolved)
+        ExLisp.MutableCons.rplacd(cut_cell, nil)
+        list
+    end
+  end
+
+  def nbutlast(list, n),
+    do:
+      ExLisp.Condition.error(:type_error,
+        datum: if(is_integer(n), do: list, else: n),
+        expected_type: if(is_integer(n), do: :list, else: [:integer, 0, :*])
+      )
+
+  defp cons_cell_length(list), do: cons_cell_length(list, 0)
+  defp cons_cell_length([], count), do: count
+  defp cons_cell_length([_ | tail], count), do: cons_cell_length(tail, count + 1)
+  defp cons_cell_length(_dotted_tail, count), do: count
 
   def member(args) when is_list(args) do
     case args do
@@ -3493,10 +3544,12 @@ defmodule ExLisp.Builtins do
   defp do_copy_alist(other),
     do: raise(ArgumentError, "copy-alist requires a proper list, got: #{inspect(other)}")
 
-  defp copy_alist_entry([k, :., v | _]), do: [k, :., v]
-  defp copy_alist_entry([k | v]), do: [k | v]
-  defp copy_alist_entry({k, v}), do: {k, v}
+  defp copy_alist_entry([k, :., v | _]), do: cons(k, [:., v])
+  defp copy_alist_entry([k | v]), do: cons(k, v)
+  defp copy_alist_entry({k, v}), do: fresh_term({k, v})
   defp copy_alist_entry(other), do: other
+
+  defp fresh_term(term), do: :erlang.binary_to_term(:erlang.term_to_binary(term))
 
   def revappend(args) when is_list(args) do
     case args do
@@ -3602,7 +3655,7 @@ defmodule ExLisp.Builtins do
 
   defp do_tailp(sublist, curr) do
     cond do
-      curr == sublist ->
+      truthy?(eql(curr, sublist)) ->
         true
 
       curr in [nil, []] ->
@@ -3641,7 +3694,7 @@ defmodule ExLisp.Builtins do
 
   defp do_ldiff(curr, object, acc) do
     cond do
-      curr === object ->
+      truthy?(eql(curr, object)) ->
         Enum.reverse(acc)
 
       curr in [nil, []] ->
@@ -3650,7 +3703,7 @@ defmodule ExLisp.Builtins do
       is_list(curr) ->
         case curr do
           [head, :., tail] ->
-            if [head, :., tail] === object do
+            if truthy?(eql([head, :., tail], object)) do
               Enum.reverse(acc)
             else
               do_ldiff(tail, object, [head | acc])
@@ -3660,7 +3713,7 @@ defmodule ExLisp.Builtins do
             do_ldiff(tail, object, [head | acc])
 
           [head | tail] ->
-            if tail === object do
+            if truthy?(eql(tail, object)) do
               Enum.reverse([head | acc])
             else
               reconstruct_improper([head | acc], tail)
@@ -4562,7 +4615,8 @@ defmodule ExLisp.Builtins do
       [result_type | seqs] ->
         all_elements =
           seqs
-          |> Enum.flat_map(&seq_to_list/1)
+          |> Enum.reduce([], fn seq, acc -> acc ++ seq_to_list(seq) end)
+          |> fresh_list_cells()
 
         coerce_list_to_type(all_elements, result_type)
 
@@ -4575,6 +4629,12 @@ defmodule ExLisp.Builtins do
 
   def concatenate(result_type, seqs) when is_list(seqs) do
     concatenate([result_type | seqs])
+  end
+
+  defp fresh_list_cells(list) do
+    list
+    |> Enum.reverse()
+    |> Enum.reduce([], fn elem, acc -> [elem | acc] end)
   end
 
   def map(args) when is_list(args) do
@@ -4612,7 +4672,12 @@ defmodule ExLisp.Builtins do
   def map_into(args) when is_list(args) do
     case args do
       [res_seq, fn_arg | sequences] ->
-        res_len = length(res_seq)
+        res_len =
+          case res_seq do
+            {:array, dims, _} -> hd(dims)
+            _ -> length(res_seq)
+          end
+
         seq_lists = Enum.map(sequences, &seq_to_list/1)
 
         max_count =
@@ -4651,7 +4716,8 @@ defmodule ExLisp.Builtins do
             res_seq
 
           is_list(res_seq) ->
-            new_elements ++ Enum.drop(res_seq, Kernel.length(new_elements))
+            result = new_elements ++ Enum.drop(res_seq, Kernel.length(new_elements))
+            ExLisp.MutableCons.replace(res_seq, result)
 
           true ->
             res_seq
@@ -5406,8 +5472,13 @@ defmodule ExLisp.Builtins do
   end
 
   def substitute(newitem, olditem, seq), do: substitute([newitem, olditem, seq])
-  def nsubstitute(args) when is_list(args), do: substitute(args)
-  def nsubstitute(newitem, olditem, seq), do: substitute([newitem, olditem, seq])
+
+  def nsubstitute(args) when is_list(args) do
+    result = substitute(args)
+    destructive_sequence_result(args, 2, result)
+  end
+
+  def nsubstitute(newitem, olditem, seq), do: nsubstitute([newitem, olditem, seq])
 
   def substitute_if(args) when is_list(args) do
     case args do
@@ -5428,8 +5499,13 @@ defmodule ExLisp.Builtins do
   end
 
   def substitute_if(newitem, predicate, seq), do: substitute_if([newitem, predicate, seq])
-  def nsubstitute_if(args) when is_list(args), do: substitute_if(args)
-  def nsubstitute_if(newitem, predicate, seq), do: substitute_if([newitem, predicate, seq])
+
+  def nsubstitute_if(args) when is_list(args) do
+    result = substitute_if(args)
+    destructive_sequence_result(args, 2, result)
+  end
+
+  def nsubstitute_if(newitem, predicate, seq), do: nsubstitute_if([newitem, predicate, seq])
 
   def substitute_if_not(args) when is_list(args) do
     case args do
@@ -5450,10 +5526,34 @@ defmodule ExLisp.Builtins do
   end
 
   def substitute_if_not(newitem, predicate, seq), do: substitute_if_not([newitem, predicate, seq])
-  def nsubstitute_if_not(args) when is_list(args), do: substitute_if_not(args)
+
+  def nsubstitute_if_not(args) when is_list(args) do
+    result = substitute_if_not(args)
+    destructive_sequence_result(args, 2, result)
+  end
 
   def nsubstitute_if_not(newitem, predicate, seq),
-    do: substitute_if_not([newitem, predicate, seq])
+    do: nsubstitute_if_not([newitem, predicate, seq])
+
+  defp destructive_sequence_result(args, sequence_index, result) do
+    sequence = Enum.at(args, sequence_index)
+
+    cond do
+      is_list(sequence) ->
+        ExLisp.MutableCons.replace(sequence, result)
+
+      match?({:array, [_], _}, sequence) ->
+        result
+        |> seq_to_list()
+        |> Enum.with_index()
+        |> Enum.each(fn {value, index} -> set_aref(sequence, index, value) end)
+
+        sequence
+
+      true ->
+        result
+    end
+  end
 
   def remove_duplicates(args) when is_list(args) do
     case args do
@@ -6042,7 +6142,7 @@ defmodule ExLisp.Builtins do
             list_to_string_compat(res)
 
           is_list(seq1) ->
-            res
+            ExLisp.MutableCons.replace(seq1, res)
 
           match?({:array, [_], _}, seq1) ->
             {:array, [_], tid} = seq1
@@ -6144,7 +6244,7 @@ defmodule ExLisp.Builtins do
         []
 
       is_list(seq) ->
-        Enum.to_list(seq)
+        copy_list_cells(seq)
 
       is_binary(seq) ->
         stable_binary_copy(seq)
@@ -6985,9 +7085,7 @@ defmodule ExLisp.Builtins do
           )
         end
 
-        target = Enum.drop(seq, idx)
-        rplaca(target, val)
-        ExLisp.MutableCons.resolve(seq)
+        ExLisp.MutableCons.set_nth(idx, seq, val)
 
       _ when is_binary(seq) ->
         len = String.length(seq)
@@ -11224,7 +11322,14 @@ defmodule ExLisp.Builtins do
         ExLisp.Env.get_macro(macro_name)
 
       macro_name && macro_name in @builtin_macro_names ->
-        %ExLisp.Closure{name: macro_name, fun: fn _ -> nil end, variadic: true}
+        %ExLisp.Closure{
+          name: macro_name,
+          fun: fn
+            [_form, _environment] -> nil
+            _ -> ExLisp.Condition.error(:program_error, "Malformed macro invocation")
+          end,
+          variadic: true
+        }
 
       true ->
         nil

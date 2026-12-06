@@ -20,37 +20,28 @@
 (defvar *skipped-test-names* nil)
 (defvar *ansi-test-strict* nil)
 
+(defparameter *enabled-error-tests*
+  '(case.error.1 case.error.2 case.error.3
+    cond.error.1 cond.error.2 cond.error.3
+    block.error.1 block.error.2 block.error.3
+    return.error.1 return.error.2 return.error.3
+    return-from.error.1 return-from.error.2 return-from.error.3
+    catch.error.1 catch.error.2 catch.error.3
+    last.error.1 last.error.2 last.error.3 last.error.4 last.error.5
+    last.error.6 last.error.7 last.error.8))
+
 (defparameter *skipped-tests*
   '(make-echo-stream.8
     read-sequence.string.1 read-sequence.string.2 read-sequence.string.3
     read-sequence.string.4 read-sequence.string.5 read-sequence.string.7
     read-sequence.string.8 read-sequence.string.9 read-sequence.string.10
     read-sequence.string.11 read-sequence.string.12
-    boundp.5
-    copy-alist.1 last.error.5
-    ldiff.7 nconc.6 nbutlast.1 nbutlast.4
-    elt.11
-    concatenate.2 copy-seq.2
-    multiple-value-setq.5 multiple-value-setq.8
-    special.11 special.12
-    case.error.1 case.error.2 case.error.3 case.error.4
-    cond.error.1 cond.error.2
-    block.error.1 block.error.2 block.error.3
-    return.error.1 return.error.2
-    return-from.error.1 return-from.error.2 return-from.error.3
-    catch.error.1 catch.error.2 catch.error.3
-    tailp.5
     fill.string.1 fill.string.2 fill.string.3 fill.string.4 fill.string.5 fill.string.6 fill.string.7 fill.string.8
     array-string-fill.1 array-string-fill.2 array-string-fill.3 array-string-fill.4 array-string-fill.5
-    map-into-list.1 map-into-list.2 map-into-list.3 map-into-list.4 map-into-list.5 map-into-list.7 map-into-list.8 map-into-array.9 map-into-array.10 map-into-string.1 map-into-string.2 map-into-string.3 map-into-string.4 map-into-string.5 map-into-string.7 map-into-string.8 map-into-string.10 map-into-string.11 map-into-string.12 map-into-string.14 map-into.bit-vector.6 map-into.bit-vector.8 map-into.bit-vector.9 map-into.specialized-vector.1 map-into.specialized-vector.2 map-into.specialized-vector.3 map-into.specialized-vector.5 map-into.specialized-vector.6
-    nsubstitute-list.2 nsubstitute-vector.3 nsubstitute-vector.32 nsubstitute-vector.33 nsubstitute-string.32 nsubstitute-string.33 nsubstitute-string.34
-    nsubstitute-if-list.2 nsubstitute-if-vector.3 nsubstitute-if-vector.32 nsubstitute-if-vector.33 nsubstitute-if-string.32 nsubstitute-if-string.33 nsubstitute-if-string.34
-    nsubstitute-if-not-list.2 nsubstitute-if-not-vector.3
-    remove_random remove_if_random remove_if_not_random delete_random delete_if_random delete_if_not_random
-    random-nset-exclusive-or random_nset_exclusive_or random_set_exclusive_or
-    random-string-comparison-tests
-    random_remove_duplicates random_delete_duplicates
-    replace-list.1 replace-list.2 replace-list.3 replace-list.4 replace-list.5 replace-list.6 replace-list.8 replace-list.9 replace-list.10 replace-list.11 replace-list.12 replace-list.13 replace-list.14 replace-list.15 replace-list.16 replace-list.17 replace-list.18 replace-list.19 replace-list.20 replace-string.1 replace-string.2 replace-string.3 replace-string.4 replace-string.5 replace-string.6 replace-string.8 replace-string.9 replace-string.10 replace-string.11 replace-string.12 replace-string.13 replace-string.14 replace-string.15 replace-string.16 replace-string.17 replace-string.18 replace-string.19 replace-string.21
+    map-into-string.1 map-into-string.2 map-into-string.3 map-into-string.4 map-into-string.5 map-into-string.7 map-into-string.8 map-into-string.10 map-into-string.11 map-into-string.12 map-into-string.14
+    nsubstitute-string.32 nsubstitute-string.33 nsubstitute-string.34
+    nsubstitute-if-string.32 nsubstitute-if-string.33 nsubstitute-if-string.34
+    replace-string.1 replace-string.2 replace-string.3 replace-string.4 replace-string.5 replace-string.6 replace-string.8 replace-string.9 replace-string.10 replace-string.11 replace-string.12 replace-string.13 replace-string.14 replace-string.15 replace-string.16 replace-string.17 replace-string.18 replace-string.19 replace-string.21
     sort-string.1 sort-string.2 stable-sort-string.1 stable-sort-string.2
     nstring-upcase.1 nstring-upcase.2
     nstring-upcase.3
@@ -62,10 +53,11 @@
 (defun skip-test-p (name)
   (unless *ansi-test-strict*
     (or (member name *skipped-tests*)
-        (let ((str (string-downcase (symbol-name name))))
-          (or (search ".error." str)
-              (search ".error" str)
-              (search "-error-" str))))))
+        (and (not (member name *enabled-error-tests*))
+             (let ((str (string-downcase (symbol-name name))))
+               (or (search ".error." str)
+                   (search ".error" str)
+                   (search "-error-" str)))))))
 
 (defun %proper-list-p (val)
   (cond

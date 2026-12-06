@@ -696,6 +696,15 @@ functions_to_compile = [
   "substitute-check",
   "make-random-element",
   "make-random-remove-input",
+  "make-random-rd-params",
+  "random-test-remove-args",
+  "random-test-remove",
+  "random-test-remove-if",
+  "random-test-delete",
+  "random-test-delete-if",
+  "my-remove",
+  "my-remove-if",
+  "my-remove-if-not",
   "make-int-list",
   "make-int-array",
   "nth-1-body",
@@ -850,7 +859,9 @@ compiled_suites =
     "NSUBSTITUTE-IF-NOT",
     "SET-DIFFERENCE",
     "INTERSECTION",
-    "NINTERSECTION"
+    "NINTERSECTION",
+    "REMOVE",
+    "REMOVE-DUPLICATES"
   ])
 
 IO.puts(

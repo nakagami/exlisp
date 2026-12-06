@@ -5,6 +5,7 @@ defmodule ExLisp.MutableCons do
   @owner :exlisp_mutable_cons_owner
   @active_key :exlisp_mutable_cons_active
   @mapping_key :exlisp_mutable_cons_mapping_index
+  @small_list_identity_limit 64
 
   def ensure_table do
     case :ets.whereis(@table) do
@@ -169,15 +170,42 @@ defmodule ExLisp.MutableCons do
 
   def set_nth(index, cons, object) when is_integer(index) and index >= 0 do
     current = resolve(cons)
-    replacement = List.replace_at(current, index, object)
 
-    if replacement == current and Enum.at(current, index) == nil do
-      raise ArgumentError, "index #{index} is outside the list"
+    if index > @small_list_identity_limit do
+      target = nth_tail(current, index)
+      rplaca(target, object)
+      resolve(cons)
+    else
+      {replacement, mappings} = replace_nth(current, index, object)
+
+      scope = scope()
+      mark_active(scope)
+      Enum.each(mappings, fn {original, mapped} -> register_pair(scope, original, mapped) end)
+      register_pair(scope, cons, replacement)
+      replacement
     end
-
-    register_root(cons, replacement)
-    replacement
   end
+
+  defp nth_tail(list, 0), do: list
+  defp nth_tail([_ | tail], index), do: nth_tail(tail, index - 1)
+  defp nth_tail(_non_list, _index), do: raise(ArgumentError, "index is outside the list")
+
+  defp replace_nth([], _index, object),
+    do: raise(ArgumentError, "index is outside the list while setting #{inspect(object)}")
+
+  defp replace_nth([_head | tail] = original, 0, object) do
+    replacement = [object | tail]
+    {replacement, [{original, replacement}]}
+  end
+
+  defp replace_nth([head | tail] = original, index, object) when index > 0 do
+    {new_tail, mappings} = replace_nth(tail, index - 1, object)
+    replacement = [head | new_tail]
+    {replacement, [{original, replacement} | mappings]}
+  end
+
+  defp replace_nth(_dotted, _index, _object),
+    do: raise(ArgumentError, "index is outside the list")
 
   def list_length(list) do
     list_length(resolve_root(list, []), [])
@@ -224,14 +252,6 @@ defmodule ExLisp.MutableCons do
     register_pair(scope, original, replacement)
     register_pair(scope, current, replacement)
 
-    replacement
-  end
-
-  defp register_root(original, replacement) do
-    ensure_table()
-    scope = scope()
-    mark_active(scope)
-    register_pair(scope, original, replacement)
     replacement
   end
 
