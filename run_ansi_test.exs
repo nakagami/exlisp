@@ -15,6 +15,78 @@ if not File.dir?(ansi_test_dir) do
   System.halt(1)
 end
 
+if System.argv() == [] and is_nil(System.get_env("ANSI_TEST_SHARD")) and
+     is_nil(System.get_env("ANSI_TEST_SHARDS")) do
+  default_jobs = min(16, System.schedulers_online())
+  jobs_value = System.get_env("ANSI_TEST_JOBS", Integer.to_string(default_jobs))
+
+  jobs =
+    case Integer.parse(jobs_value) do
+      {count, ""} when count > 0 -> count
+      _ -> raise "ANSI_TEST_JOBS must be a positive integer, got: #{inspect(jobs_value)}"
+    end
+
+  mix = System.find_executable("mix") || raise "mix executable was not found"
+  script = __ENV__.file
+
+  IO.puts("Running all ANSI-TEST suites with #{jobs} parallel shards.")
+
+  shard_results =
+    0..(jobs - 1)
+    |> Task.async_stream(
+      fn shard ->
+        {output, status} =
+          System.cmd(mix, ["run", script],
+            env: [
+              {"ANSI_TEST_SHARDS", Integer.to_string(jobs)},
+              {"ANSI_TEST_SHARD", Integer.to_string(shard)}
+            ],
+            stderr_to_stdout: true
+          )
+
+        {shard, status, output}
+      end,
+      max_concurrency: jobs,
+      ordered: true,
+      timeout: :infinity
+    )
+    |> Enum.map(fn
+      {:ok, result} -> result
+      {:exit, reason} -> {-1, 1, "ANSI-TEST shard process failed: #{inspect(reason)}"}
+    end)
+
+  failed_shards = Enum.filter(shard_results, fn {_shard, status, _output} -> status != 0 end)
+
+  Enum.each(shard_results, fn {shard, status, output} ->
+    if status == 0 do
+      summary =
+        output
+        |> String.split("\n")
+        |> Enum.find(&String.contains?(&1, "ANSI-TEST shard completed in"))
+        |> Kernel.||("ANSI-TEST shard completed.")
+
+      IO.puts("Shard #{shard + 1}/#{jobs}: #{summary}")
+
+      if totals =
+           output
+           |> String.split("\n")
+           |> Enum.find(&String.starts_with?(&1, "ANSI-TEST totals:")) do
+        IO.puts("  #{totals}")
+      end
+    else
+      IO.puts("\nShard #{shard + 1}/#{jobs} failed:\n#{output}")
+    end
+  end)
+
+  if failed_shards != [] do
+    IO.puts("\nANSI-TEST failed in #{length(failed_shards)} shard(s).")
+    System.halt(1)
+  end
+
+  IO.puts("\nAll 470 ANSI-TEST suites completed.")
+  System.halt(0)
+end
+
 suites = [
   {"IF", "data-and-control-flow/if.lsp"},
   {"WHEN", "data-and-control-flow/when.lsp"},
@@ -591,6 +663,16 @@ ExLisp.Condition.init_condition_hierarchy()
 ExLisp.Env.put_var(:"regression-test.*compile-tests*", nil)
 ExLisp.Env.put_var(:"regression-test.*compile_tests*", nil)
 
+strict_value = if System.get_env("ANSI_TEST_STRICT") == "1", do: "t", else: "nil"
+previous_package = ExLisp.Package.current_package()
+ExLisp.Package.set_current_package("CL-TEST")
+
+try do
+  ExLisp.eval("(setq *ansi-test-strict* #{strict_value})")
+after
+  ExLisp.Package.set_current_package(previous_package)
+end
+
 ExLisp.Env.put_fun(:has_non_abort_restart, fn condition ->
   result =
     if Enum.any?(ExLisp.Condition.compute_restarts(condition), fn restart ->
@@ -693,32 +775,70 @@ selected_suites =
     suites
   end
 
-target_suites =
+suite_weights = %{
+  "NUMBER-COMPARISON" => 97,
+  "ELT" => 73,
+  "READ-SUPPRESS" => 60,
+  "WITH-PACKAGE-ITERATOR" => 58,
+  "SET-DIFFERENCE" => 51,
+  "NINTERSECTION" => 50,
+  "NSUBSTITUTE" => 48,
+  "SUBSEQ" => 45,
+  "NSUBSTITUTE-IF" => 44,
+  "UNION" => 44,
+  "NSUBSTITUTE-IF-NOT" => 42,
+  "TIMES" => 40,
+  "SUBSTITUTE" => 37,
+  "INTERSECTION" => 36,
+  "BIT-EQV" => 34,
+  "BIT-IOR" => 34,
+  "CHAR-COMPARE" => 33,
+  "BIT-NAND" => 27,
+  "MAX" => 27,
+  "MIN" => 25,
+  "BIT-ANDC1" => 23,
+  "FIND" => 21,
+  "CHARACTER" => 21,
+  "OPEN" => 20,
+  "BIT-XOR" => 19,
+  "BIT-ANDC2" => 18,
+  "BIT-ORC2" => 18,
+  "BIT-ORC1" => 18,
+  "BIT-AND" => 17,
+  "BIT-NOR" => 17,
+  "CONS-TEST-05" => 15,
+  "REDUCE" => 15,
+  "REVERSE" => 14,
+  "GCD" => 13,
+  "SUBSTITUTE-IF-NOT" => 13,
+  "DO-ALL-SYMBOLS" => 13,
+  "NUNION" => 13,
+  "SEARCH-VECTOR" => 12,
+  "LOGEQV" => 11,
+  "LOGXOR" => 13
+}
+
+{assigned_suites, _loads} =
   selected_suites
   |> Enum.with_index()
-  |> Enum.filter(fn {{name, _path}, index} ->
-    assigned_shard =
-      if shard_count == 16 do
-        Map.get(
-          %{
-            "DO-ALL-SYMBOLS" => 0,
-            "NUMBER-COMPARISON" => 7,
-            "NSUBSTITUTE-IF" => 0,
-            "NINTERSECTION" => 6,
-            "SEARCH-STRING" => 12,
-            "SEARCH-VECTOR" => 15,
-            "SET-DIFFERENCE" => 14
-          },
-          name,
-          rem(index, shard_count)
-        )
-      else
-        rem(index, shard_count)
-      end
-
-    assigned_shard == shard_index
+  |> Enum.sort_by(fn {{name, _path}, index} ->
+    {-Map.get(suite_weights, name, 1), index}
   end)
-  |> Enum.map(&elem(&1, 0))
+  |> Enum.reduce(
+    {Enum.map(1..shard_count, fn _ -> [] end), Enum.map(1..shard_count, fn _ -> 0 end)},
+    fn
+      {suite, _index}, {shards, loads} ->
+        target_shard = Enum.min_by(0..(shard_count - 1), &Enum.at(loads, &1))
+        weight = Map.get(suite_weights, elem(suite, 0), 1)
+
+        {
+          List.update_at(shards, target_shard, &[suite | &1]),
+          List.update_at(loads, target_shard, &(&1 + weight))
+        }
+    end
+  )
+
+target_suites = Enum.at(assigned_suites, shard_index)
 
 compiled_suites =
   MapSet.new([
@@ -755,8 +875,9 @@ File.mkdir_p!(Path.join(sandbox_dir, "scratch"))
 
 started_at = System.monotonic_time(:millisecond)
 
-total_failed =
-  Enum.reduce(target_suites, 0, fn {name, rel_path}, acc ->
+{total_passed, total_failed, total_skipped} =
+  Enum.reduce(target_suites, {0, 0, 0}, fn {name, rel_path},
+                                           {passed_count, failed_count, skipped_count} ->
     full_path =
       if Path.type(rel_path) == :absolute, do: rel_path, else: Path.join(ansi_test_dir, rel_path)
 
@@ -790,18 +911,30 @@ total_failed =
 
     ExLisp.Package.set_current_package("CL-TEST")
     ExLisp.eval("(print-test-summary \"#{name}\")")
+    passed = ExLisp.eval("*test-passed-count*")
     failed = ExLisp.eval("*test-failed-count*")
+    skipped = ExLisp.eval("*test-skipped-count*")
     elapsed_seconds = (System.monotonic_time(:millisecond) - suite_started_at) / 1000
-    IO.puts("#{name} completed in #{Float.round(elapsed_seconds, 2)}s")
-    acc + if is_integer(failed), do: failed, else: 0
+    skipped_text = if is_integer(skipped) and skipped > 0, do: " (#{skipped} skipped)", else: ""
+    IO.puts("#{name} completed in #{Float.round(elapsed_seconds, 2)}s#{skipped_text}")
+
+    {
+      passed_count + if(is_integer(passed), do: passed, else: 0),
+      failed_count + if(is_integer(failed), do: failed, else: 0),
+      skipped_count + if(is_integer(skipped), do: skipped, else: 0)
+    }
   end)
 
 elapsed_seconds = (System.monotonic_time(:millisecond) - started_at) / 1000
 IO.puts("\nANSI-TEST shard completed in #{Float.round(elapsed_seconds, 2)}s.")
 
+IO.puts(
+  "ANSI-TEST totals: #{total_passed} passed, #{total_failed} failed, #{total_skipped} skipped."
+)
+
 if total_failed > 0 do
   IO.puts("\nANSI-TEST finished with #{total_failed} failures.")
   System.halt(1)
 else
-  IO.puts("\nAll ANSI-TEST suites passed successfully!")
+  IO.puts("\nANSI-TEST suites completed without failures.")
 end

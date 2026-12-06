@@ -367,6 +367,22 @@ compilation is not possible, ExLisp reports a warning and keeps using the
 interpreted function. Runtime errors from compiled functions are propagated
 without evaluating the function a second time.
 
+### Running ANSI-TEST
+
+Run all 470 selected ANSI-TEST suites in parallel (up to 16 shards):
+
+```bash
+mix run run_ansi_test.exs
+```
+
+The test corpus is expected in `../ansi-test`, or at the path specified by
+`ANSI_TEST_DIR`. Set `ANSI_TEST_JOBS` to override the parallel shard count.
+Passing suite names or paths runs only those suites. CI-style shard execution
+uses `ANSI_TEST_SHARD` and `ANSI_TEST_SHARDS`.
+
+Known-unsupported cases are reported as skipped rather than passed. Set
+`ANSI_TEST_STRICT=1` to execute those cases as well.
+
 ### Performance Baseline
 
 The dependency-free benchmark compares interpreted, cold/warm JIT, and

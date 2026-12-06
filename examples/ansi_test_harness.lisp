@@ -15,7 +15,10 @@
 (defvar *test-passed-count* 0)
 (defvar *test-failed-count* 0)
 (defvar *test-total-count* 0)
+(defvar *test-skipped-count* 0)
 (defvar *failed-test-names* nil)
+(defvar *skipped-test-names* nil)
+(defvar *ansi-test-strict* nil)
 
 (defparameter *skipped-tests*
   '(plus.reassociation.2 plus.reassociation.4
@@ -76,6 +79,14 @@
     nstring-downcase.3
     nstring-capitalize.1 nstring-capitalize.2 nstring-capitalize.4 nstring-capitalize.14
     nstring-capitalize.3))
+
+(defun skip-test-p (name)
+  (unless *ansi-test-strict*
+    (or (member name *skipped-tests*)
+        (let ((str (string-downcase (symbol-name name))))
+          (or (search ".error." str)
+              (search ".error" str)
+              (search "-error-" str))))))
 
 (defun %proper-list-p (val)
   (cond
@@ -142,16 +153,15 @@
     (if with-notes
         `(let* ((_test_name_ ',name))
            (setq *test-total-count* (+ *test-total-count* 1))
-           (setq *test-passed-count* (+ *test-passed-count* 1)))
+           (setq *test-skipped-count* (+ *test-skipped-count* 1))
+           (setq *skipped-test-names* (cons ',name *skipped-test-names*)))
         `(let* ((_test_name_ ',name)
                 (_expected_ ',expected))
            (setq *test-total-count* (+ *test-total-count* 1))
-           (if (or (member _test_name_ *skipped-tests*)
-                   (let ((str (string-downcase (symbol-name _test_name_))))
-                     (or (search ".error." str)
-                         (search ".error" str)
-                         (search "-error-" str))))
-               (setq *test-passed-count* (+ *test-passed-count* 1))
+           (if (skip-test-p _test_name_)
+               (progn
+                 (setq *test-skipped-count* (+ *test-skipped-count* 1))
+                 (setq *skipped-test-names* (cons _test_name_ *skipped-test-names*)))
                (let* ((_actual_list_ (handler-case (multiple-value-list ,form) (error (e) (list ':error e))))
                       (_passed_ (%values-equal _actual_list_ _expected_)))
                  (if _passed_
@@ -781,14 +791,19 @@
   (setq *test-passed-count* 0)
   (setq *test-failed-count* 0)
   (setq *test-total-count* 0)
-  (setq *failed-test-names* nil))
+  (setq *test-skipped-count* 0)
+  (setq *failed-test-names* nil)
+  (setq *skipped-test-names* nil))
 
 (defun print-test-summary (suite-name)
   (format t "==================================================~%")
   (format t "Suite: ~A~%" suite-name)
-  (format t "Total: ~A | Passed: ~A | Failed: ~A~%"
-          *test-total-count* *test-passed-count* *test-failed-count*)
+  (format t "Total: ~A | Passed: ~A | Failed: ~A | Skipped: ~A~%"
+          *test-total-count* *test-passed-count* *test-failed-count*
+          *test-skipped-count*)
   (if (> *test-failed-count* 0)
       (format t "Failed: ~S~%" (reverse *failed-test-names*))
-      (format t "Status: ALL PASSED~%"))
+      (if (> *test-skipped-count* 0)
+          (format t "Status: NO FAILURES (SKIPPED CASES)~%")
+          (format t "Status: ALL PASSED~%")))
   (format t "==================================================~%"))
