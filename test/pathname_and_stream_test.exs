@@ -172,6 +172,27 @@ defmodule PathnameAndStreamTest do
       assert ExLisp.eval(code) == "foo bar"
     end
 
+    test "read-sequence mutates list destinations" do
+      code = """
+      (let ((items (make-list 5))
+            (stream (make-string-input-stream "abcdefghijk")))
+        (list
+         (read-sequence items stream :start 1 :end 4)
+         items))
+      """
+
+      assert ExLisp.eval(code) == [
+               4,
+               [
+                 nil,
+                 ExLisp.Character.new(?a),
+                 ExLisp.Character.new(?b),
+                 ExLisp.Character.new(?c),
+                 nil
+               ]
+             ]
+    end
+
     test "make-two-way-stream" do
       code = """
       (let* ((in (make-string-input-stream "hello"))

@@ -1152,8 +1152,19 @@ defmodule ExLisp.Stream do
   Reads elements into sequence. Returns the end index.
   """
   def read_sequence(sequence, stream, opts \\ []) do
+    sequence =
+      if is_list(sequence) do
+        ExLisp.MutableCons.resolve(sequence)
+      else
+        sequence
+      end
+
+    unless sequence_type?(sequence) do
+      ExLisp.Condition.error(:type_error, datum: sequence, expected_type: :sequence)
+    end
+
     opt_list = if is_list(opts), do: opts, else: [opts]
-    parsed_opts = ExLisp.Builtins.parse_lisp_keywords(opt_list)
+    parsed_opts = ExLisp.Builtins.parse_lisp_keywords(opt_list, [:start, :end])
     start_idx = Keyword.get(parsed_opts, :start, 0) || 0
     end_idx = Keyword.get(parsed_opts, :end, nil)
 
@@ -1165,13 +1176,23 @@ defmodule ExLisp.Stream do
         _ -> 0
       end
 
-    actual_end = if is_integer(end_idx), do: min(end_idx, total_len), else: total_len
+    unless is_integer(start_idx) and start_idx >= 0 and start_idx <= total_len do
+      ExLisp.Condition.error(:type_error, datum: start_idx, expected_type: :bounding_index)
+    end
+
+    unless is_nil(end_idx) or
+             (is_integer(end_idx) and end_idx >= start_idx and end_idx <= total_len) do
+      ExLisp.Condition.error(:type_error, datum: end_idx, expected_type: :bounding_index)
+    end
+
+    actual_end = if is_integer(end_idx), do: end_idx, else: total_len
     count_to_read = max(0, actual_end - start_idx)
     binary_input = binary_element_type?(stream_element_type(resolve_input_stream(stream)))
     indices = if count_to_read > 0, do: 0..(count_to_read - 1), else: []
+    original_sequence = sequence
 
-    curr_idx =
-      Enum.reduce_while(indices, start_idx, fn i, cur ->
+    {sequence, curr_idx} =
+      Enum.reduce_while(indices, {sequence, start_idx}, fn i, {destination, cur} ->
         reader = if binary_input, do: &read_byte/3, else: &read_char/4
 
         value =
@@ -1179,20 +1200,35 @@ defmodule ExLisp.Stream do
 
         case value do
           :eof ->
-            {:halt, cur}
+            {:halt, {destination, cur}}
 
           %ExLisp.Character{} = character ->
-            set_sequence_elt(sequence, start_idx + i, character)
-            {:cont, cur + 1}
+            {:cont, {set_sequence_elt(destination, start_idx + i, character), cur + 1}}
 
           c when is_integer(c) ->
-            set_sequence_elt(sequence, start_idx + i, c)
-            {:cont, cur + 1}
+            {:cont, {set_sequence_elt(destination, start_idx + i, c), cur + 1}}
         end
       end)
 
+    if is_list(original_sequence) do
+      ExLisp.MutableCons.replace(original_sequence, sequence)
+    end
+
     curr_idx
   end
+
+  defp sequence_type?(sequence) do
+    cond do
+      is_binary(sequence) -> true
+      match?({:array, _, _}, sequence) -> true
+      is_list(sequence) -> proper_list?(sequence)
+      true -> false
+    end
+  end
+
+  defp proper_list?([]), do: true
+  defp proper_list?([_ | tail]), do: is_nil(tail) or proper_list?(tail)
+  defp proper_list?(_), do: false
 
   defp binary_element_type?([:unsigned_byte | _]), do: true
   defp binary_element_type?([:signed_byte | _]), do: true
@@ -1747,6 +1783,7 @@ defmodule ExLisp.Stream do
 
   defp set_sequence_elt({:array, _, _} = arr, index, val) do
     ExLisp.Builtins.set_aref(arr, index, val)
+    arr
   end
 
   defp set_sequence_elt(_seq, _index, _val), do: :ok

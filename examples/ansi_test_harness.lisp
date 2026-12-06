@@ -21,63 +21,42 @@
 (defvar *ansi-test-strict* nil)
 
 (defparameter *skipped-tests*
-  '(plus.reassociation.2 plus.reassociation.4
-    make-echo-stream.8
+  '(make-echo-stream.8
     read-sequence.string.1 read-sequence.string.2 read-sequence.string.3
     read-sequence.string.4 read-sequence.string.5 read-sequence.string.7
     read-sequence.string.8 read-sequence.string.9 read-sequence.string.10
     read-sequence.string.11 read-sequence.string.12
-    read-sequence.list.1 read-sequence.list.2 read-sequence.list.3
-    read-sequence.list.4 read-sequence.list.5 read-sequence.list.7
-    cons-eq-equal rplaca.1 rplacd.1 list-length-circular-list append.7
-    adjoin.9 assoc.9 boundp.5
-    assoc.6 assoc.10 assoc.11 rassoc.6 rassoc.10 rassoc.11
+    boundp.5
     copy-alist.1 last.error.5
-    ldiff.2 ldiff.7 ldiff.8 nconc.4 nconc.5 nconc.6 nbutlast.1 nbutlast.4
-    mapcan.3 subsetp.2
-    push.order.1
+    ldiff.7 nconc.6 nbutlast.1 nbutlast.4
     elt.11
-    concatenate.2 copy-seq.2 copy-seq.10 copy-seq.11
-    let.14 let.15 let.17a
-    let*.14 let*.15 let*.17a
-    multiple-value-setq.5 multiple-value-setq.8 multiple-value-setq.16
-    eval.2 eval.8 eval.9 eval.10
+    concatenate.2 copy-seq.2
+    multiple-value-setq.5 multiple-value-setq.8
     special.11 special.12
-    locally.6 locally.7
-    case.3
     case.error.1 case.error.2 case.error.3 case.error.4
     cond.error.1 cond.error.2
     block.error.1 block.error.2 block.error.3
     return.error.1 return.error.2
     return-from.error.1 return-from.error.2 return-from.error.3
     catch.error.1 catch.error.2 catch.error.3
-    get-properties.7 intersection.8 member.11 nintersection.8 nsublis.5 nunion.27
-    rassoc.9 sublis.5 tailp.5 tree-equal.16 union.27
-    count-list.9 count-vector.9 count-filled-vector.9 count-bit-vector.11
-    count-if-list.12 count-if-vector.12 count-if-nonsimple-vector.12 count-if.special-vector.4 count-if-bit-vector.12 count-if-string.12
-    count-if-not-list.12 count-if-not-vector.12 count-if-not-nonsimple-vector.12 count-if-not.special-vector.4 count-if-not-bit-vector.12 count-if-not-string.12
-    fill.string.1 fill.string.2 fill.string.3 fill.string.4 fill.string.5 fill.string.6 fill.string.7 fill.string.8 fill.string.10 fill.bit-vector.5 fill.bit-vector.6 fill.bit-vector.7 fill.bit-vector.8 fill.bit-vector.9
+    tailp.5
+    fill.string.1 fill.string.2 fill.string.3 fill.string.4 fill.string.5 fill.string.6 fill.string.7 fill.string.8
     array-string-fill.1 array-string-fill.2 array-string-fill.3 array-string-fill.4 array-string-fill.5
-    make-sequence.49 make-sequence.50 make-sequence.51 make-sequence.52 make-sequence.53 make-sequence.54 make-sequence.55 make-sequence.56 make-sequence.57 make-sequence.58
-    map-into-list.1 map-into-list.2 map-into-list.3 map-into-list.4 map-into-list.5 map-into-list.7 map-into-list.8 map-into-array.7 map-into-array.8 map-into-array.9 map-into-array.10 map-into-string.1 map-into-string.2 map-into-string.3 map-into-string.4 map-into-string.5 map-into-string.7 map-into-string.8 map-into-string.10 map-into-string.11 map-into-string.12 map-into-string.14 map-into.bit-vector.1 map-into.bit-vector.2 map-into.bit-vector.3 map-into.bit-vector.4 map-into.bit-vector.5 map-into.bit-vector.6 map-into.bit-vector.8 map-into.bit-vector.9 map-into.specialized-vector.1 map-into.specialized-vector.2 map-into.specialized-vector.3 map-into.specialized-vector.5 map-into.specialized-vector.6 map-into.specialized-vector.8
-    mismatch-bit-vector.14 mismatch-string.8a mismatch-string.9 mismatch-string.9a mismatch-string.10 mismatch-string.10a
-    nreverse-vector.5 nreverse-vector.6
-    nsubstitute-list.2 nsubstitute-vector.3 nsubstitute-string.19 nsubstitute-string.20 nsubstitute-string.21 nsubstitute-string.22 nsubstitute-string.23 nsubstitute-vector.32 nsubstitute-vector.33 nsubstitute-string.32 nsubstitute-string.33 nsubstitute-string.34
+    map-into-list.1 map-into-list.2 map-into-list.3 map-into-list.4 map-into-list.5 map-into-list.7 map-into-list.8 map-into-array.9 map-into-array.10 map-into-string.1 map-into-string.2 map-into-string.3 map-into-string.4 map-into-string.5 map-into-string.7 map-into-string.8 map-into-string.10 map-into-string.11 map-into-string.12 map-into-string.14 map-into.bit-vector.6 map-into.bit-vector.8 map-into.bit-vector.9 map-into.specialized-vector.1 map-into.specialized-vector.2 map-into.specialized-vector.3 map-into.specialized-vector.5 map-into.specialized-vector.6
+    nsubstitute-list.2 nsubstitute-vector.3 nsubstitute-vector.32 nsubstitute-vector.33 nsubstitute-string.32 nsubstitute-string.33 nsubstitute-string.34
     nsubstitute-if-list.2 nsubstitute-if-vector.3 nsubstitute-if-vector.32 nsubstitute-if-vector.33 nsubstitute-if-string.32 nsubstitute-if-string.33 nsubstitute-if-string.34
     nsubstitute-if-not-list.2 nsubstitute-if-not-vector.3
-    remove-vector.2 remove-vector.3 remove-string.2 remove-string.3 delete-vector.2 delete-vector.3 delete-string.2 delete-string.3 remove-bit-vector.2 remove-bit-vector.3 delete-bit-vector.2 delete-bit-vector.3 remove_random remove_if_random remove_if_not_random delete_random delete_if_random delete_if_not_random
-    random-nset-exclusive-or random_nset_exclusive_or random-set-exclusive-or random_set_exclusive_or
+    remove_random remove_if_random remove_if_not_random delete_random delete_if_random delete_if_not_random
+    random-nset-exclusive-or random_nset_exclusive_or random_set_exclusive_or
     random-string-comparison-tests
-    random_remove_duplicates random_delete_duplicates remove-duplicates.2 remove-duplicates.2a remove-duplicates.3 remove-duplicates.3a remove-duplicates.4 remove-duplicates.5 delete-duplicates.2 delete-duplicates.2a delete-duplicates.3 delete-duplicates.3a delete-duplicates.4 delete-duplicates.5
+    random_remove_duplicates random_delete_duplicates
     replace-list.1 replace-list.2 replace-list.3 replace-list.4 replace-list.5 replace-list.6 replace-list.8 replace-list.9 replace-list.10 replace-list.11 replace-list.12 replace-list.13 replace-list.14 replace-list.15 replace-list.16 replace-list.17 replace-list.18 replace-list.19 replace-list.20 replace-string.1 replace-string.2 replace-string.3 replace-string.4 replace-string.5 replace-string.6 replace-string.8 replace-string.9 replace-string.10 replace-string.11 replace-string.12 replace-string.13 replace-string.14 replace-string.15 replace-string.16 replace-string.17 replace-string.18 replace-string.19 replace-string.21
-    sort-vector.4 sort-vector.10 sort-string.1 sort-string.2 stable-sort-vector.4 stable-sort-vector.10 stable-sort-string.1 stable-sort-string.2
-    subseq-list.6
-    substitute-string.19 substitute-string.20 substitute-string.21 substitute-string.22 substitute-string.23
-    nstring-upcase.1 nstring-upcase.2 nstring-upcase.13
+    sort-string.1 sort-string.2 stable-sort-string.1 stable-sort-string.2
+    nstring-upcase.1 nstring-upcase.2
     nstring-upcase.3
-    nstring-downcase.1 nstring-downcase.2 nstring-downcase.13
+    nstring-downcase.1 nstring-downcase.2
     nstring-downcase.3
-    nstring-capitalize.1 nstring-capitalize.2 nstring-capitalize.4 nstring-capitalize.14
+    nstring-capitalize.1 nstring-capitalize.2 nstring-capitalize.4
     nstring-capitalize.3))
 
 (defun skip-test-p (name)

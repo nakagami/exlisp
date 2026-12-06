@@ -5810,6 +5810,8 @@ defmodule ExLisp.Builtins do
             Enum.slice(list, start_idx, max(0, end_idx - start_idx))
           end
 
+        sub = if truthy?(Keyword.get(opts, :from_end, nil)), do: Enum.reverse(sub), else: sub
+
         Enum.count(sub, fn elem ->
           k_val = apply_key(key_fn, elem)
           test_match?(test_fn, item, k_val)
@@ -5842,6 +5844,11 @@ defmodule ExLisp.Builtins do
             Enum.slice(list, start_idx, max(0, eff_end - start_idx))
           end
 
+        sub_list =
+          if truthy?(Keyword.get(opts, :from_end, nil)),
+            do: Enum.reverse(sub_list),
+            else: sub_list
+
         Enum.count(sub_list, fn x ->
           elem_val = if key_fn, do: invoke_fn(key_fn, [x]), else: x
           truthy?(invoke_fn(predicate, [elem_val]))
@@ -5873,6 +5880,11 @@ defmodule ExLisp.Builtins do
           else
             Enum.slice(list, start_idx, max(0, eff_end - start_idx))
           end
+
+        sub_list =
+          if truthy?(Keyword.get(opts, :from_end, nil)),
+            do: Enum.reverse(sub_list),
+            else: sub_list
 
         Enum.count(sub_list, fn x ->
           elem_val = if key_fn, do: invoke_fn(key_fn, [x]), else: x
@@ -12348,7 +12360,7 @@ defmodule ExLisp.Builtins do
   def read_sequence(args) when is_list(args) do
     case args do
       [seq, s | opts] -> ExLisp.Stream.read_sequence(seq, s, opts)
-      _ -> raise ArgumentError, "read-sequence requires at least 2 arguments"
+      _ -> ExLisp.Condition.error(:program_error, "READ-SEQUENCE requires at least 2 arguments")
     end
   end
 

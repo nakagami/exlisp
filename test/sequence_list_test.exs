@@ -148,6 +148,24 @@ defmodule ExLisp.SequenceListTest do
       assert ExLisp.eval("""
              (count-if #'evenp '(1 2 3 4 5 6))
              """) == 3
+
+      assert ExLisp.eval("""
+             (let ((n 0))
+               (list
+                (count 1 '(1 2 3 7 4 5 7 6 2 8)
+                       :from-end t
+                       :key (lambda (x) (prog1 (- x n) (incf n))))
+                n))
+             """) == [3, 10]
+
+      assert ExLisp.eval("""
+             (let ((n 0))
+               (list
+                (count-if #'zerop '(0 1 2)
+                          :from-end t
+                          :key (lambda (x) (prog1 (- x n) (incf n))))
+                n))
+             """) == [1, 3]
     end
 
     test "search and mismatch" do
