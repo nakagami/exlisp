@@ -150,8 +150,19 @@ jobs:
           git -C ../ansi-test checkout --detach FETCH_HEAD
 
       - name: Run strict ANSI test shard
-        continue-on-error: true
-        run: mix run run_ansi_test.exs
+        run: |
+          set +e
+          mix run run_ansi_test.exs 2>&1 | tee strict-ansi-test.log
+          status=${PIPESTATUS[0]}
+          set -e
+          if ! grep -q '^ANSI-TEST totals:' strict-ansi-test.log; then
+            exit "$status"
+          fi
+          {
+            echo "### Strict ANSI-TEST shard ${{ matrix.shard }}"
+            grep '^ANSI-TEST totals:' strict-ansi-test.log
+            echo "Exit status: $status"
+          } >> "$GITHUB_STEP_SUMMARY"
         env:
           ANSI_TEST_DIR: ../ansi-test
           ANSI_TEST_SHARD: ${{ matrix.shard }}
