@@ -2377,22 +2377,40 @@ defmodule ExLisp.Builtins do
   def boundp(:t), do: :t
   def boundp(nil), do: :t
 
-  def boundp(%ExLisp.Symbol{} = sym) do
+  def boundp(%ExLisp.Symbol{name: name} = sym) do
     norm = normalize_sym_prop(sym)
-    (norm in [:t, nil] or ExLisp.Env.has_var?(norm)) |> lisp_bool()
+
+    bound_symbol?(
+      sym,
+      norm,
+      String.starts_with?(String.downcase(name), ":")
+    )
   end
 
   def boundp(sym) when is_atom(sym) do
     str = Atom.to_string(sym)
     norm = normalize_sym_prop(sym)
 
+    bound_symbol?(
+      sym,
+      norm,
+      String.starts_with?(str, ":")
+    )
+  end
+
+  def boundp(other) do
+    ExLisp.Condition.error(:type_error, datum: other, expected_type: :symbol)
+  end
+
+  defp bound_symbol?(sym, norm, keyword_symbol?) do
     function_or_declaration? =
       BuiltinFunction.visible_builtin?(norm) or special_operator_p(norm) == :t or
         norm in [:case, :inline, :method, :random_state, :safety, :shadow, :type]
 
     keyword_symbol? =
-      String.starts_with?(str, ":") or Process.get({:exlisp_symbol_package, sym}) == "KEYWORD" or
-        (ExLisp.Env.keyword?(sym) and not function_or_declaration?)
+      keyword_symbol? or
+        ((Process.get({:exlisp_symbol_package, sym}) == "KEYWORD" or
+            ExLisp.Env.keyword?(sym)) and not function_or_declaration?)
 
     if keyword_symbol? do
       :t
@@ -2400,10 +2418,6 @@ defmodule ExLisp.Builtins do
       (norm in [:t, nil] or (not function_or_declaration? and ExLisp.Env.has_var?(norm)))
       |> lisp_bool()
     end
-  end
-
-  def boundp(other) do
-    ExLisp.Condition.error(:type_error, datum: other, expected_type: :symbol)
   end
 
   def fboundp(sym) do

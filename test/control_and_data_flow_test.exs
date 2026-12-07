@@ -251,6 +251,21 @@ defmodule ExLisp.ControlAndDataFlowTest do
     assert ExLisp.eval("(boundp 'first)") == nil
   end
 
+  test "structured function symbols are not treated as bound variables" do
+    ExLisp.Env.put_var(:fill_pointer, :leaked)
+    ExLisp.Env.register_keyword(:fill_pointer)
+    ExLisp.Package.remember_symbol_package(:fill_pointer, "KEYWORD")
+
+    on_exit(fn ->
+      ExLisp.Env.delete_var(:fill_pointer)
+      ExLisp.Env.unregister_keywords([:fill_pointer])
+      Process.delete({:exlisp_symbol_package, :fill_pointer})
+    end)
+
+    assert ExLisp.Builtins.boundp(ExLisp.Symbol.new("FILL-POINTER")) == nil
+    assert ExLisp.Builtins.boundp(:fill_pointer) == nil
+  end
+
   test "symbol-function, fdefinition, fmakunbound, makunbound, boundp, fboundp" do
     ExLisp.eval("(defun test-dyn-fun (x) (* x 3))")
     assert ExLisp.eval("(fboundp 'test-dyn-fun)") == :t
