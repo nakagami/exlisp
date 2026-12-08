@@ -243,6 +243,18 @@ defmodule ExLisp.Builtins do
                        :stable_sort,
                        :elt,
                        :array_row_major_index,
+                       :bit,
+                       :sbit,
+                       :bit_and,
+                       :bit_ior,
+                       :bit_xor,
+                       :bit_eqv,
+                       :bit_nand,
+                       :bit_nor,
+                       :bit_andc1,
+                       :bit_andc2,
+                       :bit_orc1,
+                       :bit_orc2,
                        :compile,
                        :export,
                        :use_package,
@@ -2815,10 +2827,23 @@ defmodule ExLisp.Builtins do
 
   def bit(arr, idx), do: aref(arr, idx)
   def bit({:array, [], _} = arr), do: row_major_aref(arr, 0)
-  def bit(args) when is_list(args), do: aref(args)
+
+  def bit(args) when is_list(args) do
+    case args do
+      [] -> ExLisp.Condition.error(:program_error, "BIT requires an array")
+      _ -> aref(args)
+    end
+  end
+
   def sbit(arr, idx), do: aref(arr, idx)
   def sbit({:array, [], _} = arr), do: row_major_aref(arr, 0)
-  def sbit(args) when is_list(args), do: aref(args)
+
+  def sbit(args) when is_list(args) do
+    case args do
+      [] -> ExLisp.Condition.error(:program_error, "SBIT requires an array")
+      _ -> aref(args)
+    end
+  end
 
   def primary_val([:_values_, [first | _]]), do: first
   def primary_val([:_values_, []]), do: nil
@@ -9455,6 +9480,7 @@ defmodule ExLisp.Builtins do
     case args do
       [a, b] -> bit_and(a, b)
       [a, b, opt] -> bit_and(a, b, opt)
+      _ -> ExLisp.Condition.error(:program_error, "BIT-AND requires two or three arguments")
     end
   end
 
@@ -9467,6 +9493,7 @@ defmodule ExLisp.Builtins do
     case args do
       [a, b] -> bit_ior(a, b)
       [a, b, opt] -> bit_ior(a, b, opt)
+      _ -> ExLisp.Condition.error(:program_error, "BIT-IOR requires two or three arguments")
     end
   end
 
@@ -9479,6 +9506,7 @@ defmodule ExLisp.Builtins do
     case args do
       [a, b] -> bit_xor(a, b)
       [a, b, opt] -> bit_xor(a, b, opt)
+      _ -> ExLisp.Condition.error(:program_error, "BIT-XOR requires two or three arguments")
     end
   end
 
@@ -9491,6 +9519,7 @@ defmodule ExLisp.Builtins do
     case args do
       [a, b] -> bit_eqv(a, b)
       [a, b, opt] -> bit_eqv(a, b, opt)
+      _ -> ExLisp.Condition.error(:program_error, "BIT-EQV requires two or three arguments")
     end
   end
 
@@ -9503,6 +9532,7 @@ defmodule ExLisp.Builtins do
     case args do
       [a, b] -> bit_nand(a, b)
       [a, b, opt] -> bit_nand(a, b, opt)
+      _ -> ExLisp.Condition.error(:program_error, "BIT-NAND requires two or three arguments")
     end
   end
 
@@ -9515,6 +9545,7 @@ defmodule ExLisp.Builtins do
     case args do
       [a, b] -> bit_nor(a, b)
       [a, b, opt] -> bit_nor(a, b, opt)
+      _ -> ExLisp.Condition.error(:program_error, "BIT-NOR requires two or three arguments")
     end
   end
 
@@ -9527,6 +9558,7 @@ defmodule ExLisp.Builtins do
     case args do
       [a, b] -> bit_andc1(a, b)
       [a, b, opt] -> bit_andc1(a, b, opt)
+      _ -> ExLisp.Condition.error(:program_error, "BIT-ANDC1 requires two or three arguments")
     end
   end
 
@@ -9539,6 +9571,7 @@ defmodule ExLisp.Builtins do
     case args do
       [a, b] -> bit_andc2(a, b)
       [a, b, opt] -> bit_andc2(a, b, opt)
+      _ -> ExLisp.Condition.error(:program_error, "BIT-ANDC2 requires two or three arguments")
     end
   end
 
@@ -9551,6 +9584,7 @@ defmodule ExLisp.Builtins do
     case args do
       [a, b] -> bit_orc1(a, b)
       [a, b, opt] -> bit_orc1(a, b, opt)
+      _ -> ExLisp.Condition.error(:program_error, "BIT-ORC1 requires two or three arguments")
     end
   end
 
@@ -9563,6 +9597,7 @@ defmodule ExLisp.Builtins do
     case args do
       [a, b] -> bit_orc2(a, b)
       [a, b, opt] -> bit_orc2(a, b, opt)
+      _ -> ExLisp.Condition.error(:program_error, "BIT-ORC2 requires two or three arguments")
     end
   end
 
