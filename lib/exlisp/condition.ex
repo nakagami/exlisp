@@ -181,6 +181,11 @@ defmodule ExLisp.Condition do
 
         ExLisp.CLOS.make_instance(norm_type, initargs)
 
+      match?([:or | _], type_or_obj) ->
+        [_ | choices] = type_or_obj
+        type = Enum.find(choices, :simple_error, &(ExLisp.CLOS.find_class(&1) != nil))
+        make_condition(type, initargs)
+
       true ->
         ExLisp.CLOS.make_instance(:simple_error, flat_args)
     end

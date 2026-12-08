@@ -3573,8 +3573,13 @@ defmodule ExLisp.Builtins do
   def nbutlast(list, n),
     do:
       ExLisp.Condition.error(:type_error,
-        datum: if(is_integer(n), do: list, else: n),
-        expected_type: if(is_integer(n), do: :list, else: [:integer, 0, :*])
+        datum:
+          if(is_integer(n) and n >= 0 and not (is_list(list) or is_nil(list)), do: list, else: n),
+        expected_type:
+          if(is_integer(n) and n >= 0 and not (is_list(list) or is_nil(list)),
+            do: :list,
+            else: [:integer, 0, :*]
+          )
       )
 
   defp cons_cell_length(list), do: cons_cell_length(list, 0)
@@ -5230,7 +5235,7 @@ defmodule ExLisp.Builtins do
         coerce_list_to_type(all_elements, result_type)
 
       _ ->
-        raise ArgumentError, "concatenate requires at least result-type"
+        ExLisp.Condition.error(:program_error, "CONCATENATE requires a result type")
     end
   end
 
@@ -7436,7 +7441,7 @@ defmodule ExLisp.Builtins do
         List.to_string(transformed)
 
       _ ->
-        raise ArgumentError, "string-downcase requires at least 1 argument"
+        ExLisp.Condition.error(:program_error, "STRING-DOWNCASE requires at least one argument")
     end
   end
 
@@ -7472,7 +7477,7 @@ defmodule ExLisp.Builtins do
         transformed |> Enum.reverse() |> List.to_string()
 
       _ ->
-        raise ArgumentError, "string-capitalize requires at least 1 argument"
+        ExLisp.Condition.error(:program_error, "STRING-CAPITALIZE requires at least one argument")
     end
   end
 
@@ -12512,6 +12517,9 @@ defmodule ExLisp.Builtins do
   def list_all_packages, do: ExLisp.Package.list_all_packages()
   def list_all_packages([]), do: ExLisp.Package.list_all_packages()
 
+  def list_all_packages(_),
+    do: ExLisp.Condition.error(:program_error, "LIST-ALL-PACKAGES accepts no arguments")
+
   def make_package(args) when is_list(args) do
     case args do
       [name | opts] ->
@@ -12914,7 +12922,7 @@ defmodule ExLisp.Builtins do
   def make_condition(args) when is_list(args) do
     case args do
       [type | initargs] -> ExLisp.Condition.make_condition(type, initargs)
-      type -> ExLisp.Condition.make_condition(type, [])
+      _ -> ExLisp.Condition.error(:program_error, "MAKE-CONDITION requires a condition type")
     end
   end
 
@@ -14413,8 +14421,7 @@ defmodule ExLisp.Builtins do
   def file_string_length(stream, string, opts \\ []),
     do: ExLisp.Stream.file_string_length(stream, string, opts)
 
-  def stream_external_format(stream \\ nil),
-    do: ExLisp.Stream.stream_external_format(stream)
+  def stream_external_format(stream), do: ExLisp.Stream.stream_external_format(stream)
 
   def do_symbols(pkg \\ nil, fun \\ nil, result \\ nil),
     do: ExLisp.Package.do_symbols(pkg, fun, result)
