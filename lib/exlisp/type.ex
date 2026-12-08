@@ -342,6 +342,7 @@ defmodule ExLisp.Type do
 
   defp do_typep(val, :null), do: val == nil or val == []
   defp do_typep(val, :boolean), do: val in [:t, nil, true, false]
+  defp do_typep(:standard_io, :symbol), do: false
   defp do_typep(val, :symbol), do: is_atom(val) or match?(%ExLisp.Symbol{}, val)
   defp do_typep(val, :keyword), do: is_atom(val) and ExLisp.Env.keyword?(val)
 

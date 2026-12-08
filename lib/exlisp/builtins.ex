@@ -709,9 +709,17 @@ defmodule ExLisp.Builtins do
 
       :get ->
         case args do
-          [sym, prop] -> get_symbol_prop(sym, prop, nil)
-          [sym, prop, default] -> get_symbol_prop(sym, prop, default)
-          _ -> raise ArgumentError, "get requires 2 or 3 arguments"
+          [sym, prop] ->
+            get_symbol_prop(sym, prop, nil)
+
+          [sym, prop, default] ->
+            get_symbol_prop(sym, prop, default)
+
+          _ ->
+            ExLisp.Condition.error(
+              :program_error,
+              format_control: "GET requires two or three arguments"
+            )
         end
 
       :remprop ->
@@ -2534,7 +2542,7 @@ defmodule ExLisp.Builtins do
   end
 
   defp normalize_function_name(function_name) do
-    if symbol_designator?(function_name) do
+    if function_name != :standard_io and symbol_designator?(function_name) do
       normalize_sym_prop(function_name)
     else
       ExLisp.Condition.error(:type_error, datum: function_name, expected_type: :function_name)
@@ -2898,7 +2906,7 @@ defmodule ExLisp.Builtins do
   defp ensure_proper_list!([_ | tail]) when is_list(tail), do: ensure_proper_list!(tail)
 
   defp ensure_proper_list!(other),
-    do: raise(ArgumentError, "expected proper list, got: #{inspect(other)}")
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
 
   def append(a, b), do: append([a, b])
 
@@ -3432,6 +3440,7 @@ defmodule ExLisp.Builtins do
     case args do
       [item, alist | rest_opts] when is_list(alist) or alist == nil ->
         opts = parse_lisp_keywords(rest_opts, [:test, :test_not, :key])
+        alist = ensure_list_arg(alist)
         key_fn = Keyword.get(opts, :key, nil)
 
         test_fn =
@@ -3441,7 +3450,7 @@ defmodule ExLisp.Builtins do
             true -> :eql
           end
 
-        Enum.find(alist || [], fn
+        Enum.find(alist, fn
           entry when is_list(entry) and entry != [] ->
             k = alist_key(entry)
             k_val = if key_fn, do: invoke_fn(key_fn, [k]), else: k
@@ -3456,15 +3465,17 @@ defmodule ExLisp.Builtins do
             false
 
           other ->
-            raise ArgumentError, "elements of alist must be cons or nil, got: #{inspect(other)}"
+            ExLisp.Condition.error(:type_error, datum: other, expected_type: :cons)
         end)
 
       [_, other | _] ->
-        raise ArgumentError,
-              "assoc requires a list or nil as second argument, got: #{inspect(other)}"
+        ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
 
       _ ->
-        raise ArgumentError, "assoc requires at least 2 arguments"
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "ASSOC requires at least two arguments"
+        )
     end
   end
 
@@ -4035,8 +4046,8 @@ defmodule ExLisp.Builtins do
             true -> :eql
           end
 
-        l1 = if is_list(list1), do: list1, else: []
-        l2 = if is_list(list2), do: list2, else: []
+        l1 = ensure_list_arg(list1)
+        l2 = ensure_list_arg(list2)
 
         if key_fn == nil and test_fn == :eql and Enum.all?(l1, &eql_hashable?/1) and
              Enum.all?(l2, &eql_hashable?/1) do
@@ -4054,7 +4065,10 @@ defmodule ExLisp.Builtins do
         end
 
       _ ->
-        raise ArgumentError, "set-difference requires at least 2 arguments"
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "SET-DIFFERENCE requires at least two arguments"
+        )
     end
   end
 
@@ -4075,8 +4089,8 @@ defmodule ExLisp.Builtins do
             true -> :eql
           end
 
-        l1 = if is_list(list1), do: list1, else: []
-        l2 = if is_list(list2), do: list2, else: []
+        l1 = ensure_list_arg(list1)
+        l2 = ensure_list_arg(list2)
 
         if key_fn == nil and test_fn == :eql and Enum.all?(l1, &eql_hashable?/1) and
              Enum.all?(l2, &eql_hashable?/1) do
@@ -4110,7 +4124,10 @@ defmodule ExLisp.Builtins do
         end
 
       _ ->
-        raise ArgumentError, "set-exclusive-or requires at least 2 arguments"
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "SET-EXCLUSIVE-OR requires at least two arguments"
+        )
     end
   end
 
@@ -10628,9 +10645,9 @@ defmodule ExLisp.Builtins do
 
   def get(args) when is_list(args) do
     case args do
-      [sym, prop, default | _] -> get_symbol_prop(sym, prop, default)
+      [sym, prop, default] -> get_symbol_prop(sym, prop, default)
       [sym, prop] -> get_symbol_prop(sym, prop, nil)
-      _ -> raise ArgumentError, "get requires at least 2 arguments"
+      _ -> ExLisp.Condition.error(:program_error, "GET requires at least two arguments")
     end
   end
 
@@ -10643,6 +10660,10 @@ defmodule ExLisp.Builtins do
   end
 
   def get_symbol_prop(sym, prop, default \\ nil) do
+    unless symbol_designator?(sym) do
+      ExLisp.Condition.error(:type_error, datum: sym, expected_type: :symbol)
+    end
+
     sym = unwrap_mv_primary(sym)
     prop = unwrap_mv_primary(prop)
     default = unwrap_mv_primary(default)
@@ -10653,6 +10674,10 @@ defmodule ExLisp.Builtins do
   end
 
   def set_symbol_prop(sym, prop, val) do
+    unless symbol_designator?(sym) do
+      ExLisp.Condition.error(:type_error, datum: sym, expected_type: :symbol)
+    end
+
     sym = unwrap_mv_primary(sym)
     prop = unwrap_mv_primary(prop)
     val = unwrap_mv_primary(val)
@@ -11383,17 +11408,22 @@ defmodule ExLisp.Builtins do
     case args do
       [plist, indicator] -> getf(plist, indicator, nil)
       [plist, indicator, default] -> getf(plist, indicator, default)
-      _ -> raise ArgumentError, "getf requires 2 or 3 arguments"
+      _ -> ExLisp.Condition.error(:program_error, "GETF requires two or three arguments")
     end
   end
 
   def getf(plist, indicator, default \\ nil)
 
   def getf(plist, indicator, default) when is_list(plist) do
+    ensure_proper_list!(plist)
     do_getf(plist, indicator, default)
   end
 
-  def getf(_other, _indicator, default), do: default
+  def getf(nil, _indicator, default), do: default
+
+  def getf(other, _indicator, _default) do
+    ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
+  end
 
   defp do_getf(nil, _indicator, default), do: default
   defp do_getf([], _indicator, default), do: default
@@ -11411,19 +11441,18 @@ defmodule ExLisp.Builtins do
 
   def get_properties(args) when is_list(args) do
     case args do
-      [plist, indicator_list]
-      when (is_list(plist) or plist == nil) and (is_list(indicator_list) or indicator_list == nil) ->
-        ensure_proper_list!(plist || [])
-        ensure_proper_list!(indicator_list || [])
-        do_get_properties(plist || [], indicator_list || [])
-
       [plist, indicator_list] ->
-        ensure_proper_list!(plist || [])
-        ensure_proper_list!(indicator_list || [])
-        do_get_properties(plist || [], indicator_list || [])
+        proper_plist = if is_nil(plist), do: [], else: plist
+        proper_indicators = if is_nil(indicator_list), do: [], else: indicator_list
+        ensure_proper_list!(proper_plist)
+        ensure_proper_list!(proper_indicators)
+        do_get_properties(proper_plist, proper_indicators)
 
       _ ->
-        raise ArgumentError, "get-properties requires 2 arguments"
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "GET-PROPERTIES requires two arguments"
+        )
     end
   end
 
@@ -11440,8 +11469,7 @@ defmodule ExLisp.Builtins do
         do_get_properties(rest, ind_list)
       end
     else
-      raise ArgumentError,
-            "get-properties requires a proper list, got dotted tail: #{inspect(rest)}"
+      ExLisp.Condition.error(:type_error, datum: rest, expected_type: :list)
     end
   end
 
