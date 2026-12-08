@@ -2367,6 +2367,7 @@ defmodule BuiltinFunction do
              :intern,
              :find_symbol,
              :unintern,
+             :fill_pointer,
              :symbol_package,
              :provide,
              :require,

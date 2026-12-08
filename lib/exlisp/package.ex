@@ -3032,8 +3032,28 @@ defmodule ExLisp.Package do
           remember_symbol_package(qualified, source_pkg)
         end
 
-      symbol ->
+      symbol when is_atom(symbol) ->
         symbol
+
+      %ExLisp.Symbol{} = symbol ->
+        symbol
+
+      {:__keyword__, _} = symbol ->
+        symbol
+
+      _ ->
+        base = str_to_symbol(name)
+
+        if source_pkg.name in ["COMMON-LISP", "COMMON-LISP-USER", "KEYWORD"] or
+             symbol_home_count(name, source_pkg) == 1 do
+          remember_symbol_package(base, source_pkg)
+          base
+        else
+          package_prefix = String.downcase(source_pkg.name)
+          qualified = String.to_atom("#{package_prefix}.#{Atom.to_string(base)}")
+          remember_symbol_package(qualified, source_pkg)
+          qualified
+        end
     end
   end
 

@@ -274,6 +274,7 @@ defmodule ExLisp.Builtins do
                        :output_stream_p,
                        :interactive_stream_p,
                        :stream_element_type,
+                       :fill_pointer,
                        :finish_output,
                        :force_output,
                        :clear_output,
@@ -7416,7 +7417,7 @@ defmodule ExLisp.Builtins do
         List.to_string(transformed)
 
       _ ->
-        raise ArgumentError, "string-upcase requires at least 1 argument"
+        ExLisp.Condition.error(:program_error, "STRING-UPCASE requires at least one argument")
     end
   end
 
@@ -8900,7 +8901,6 @@ defmodule ExLisp.Builtins do
   def arrayp(str) when is_binary(str), do: :t
   def arrayp(_), do: nil
 
-  def vectorp([arr]), do: vectorp(arr)
   def vectorp({:array, [_], _}), do: :t
   def vectorp(str) when is_binary(str), do: :t
   def vectorp(_), do: nil
@@ -9516,9 +9516,16 @@ defmodule ExLisp.Builtins do
     end
   end
 
-  def fill_pointer([arr]), do: fill_pointer(arr)
+  def fill_pointer(args) when is_list(args) do
+    case args do
+      [arr] -> do_fill_pointer(arr)
+      _ -> ExLisp.Condition.error(:program_error, "FILL-POINTER requires one argument")
+    end
+  end
 
-  def fill_pointer({:array, _, tid} = vector) do
+  def fill_pointer(vector), do: do_fill_pointer(vector)
+
+  defp do_fill_pointer({:array, _, tid} = vector) do
     case :ets.lookup(tid, :__meta__) do
       [{:__meta__, %{fill_pointer: fp}}] when is_integer(fp) ->
         fp
@@ -9532,7 +9539,7 @@ defmodule ExLisp.Builtins do
     end
   end
 
-  def fill_pointer(vector) do
+  defp do_fill_pointer(vector) do
     ExLisp.Condition.error(:type_error, datum: vector, expected_type: :fill_pointer_vector)
   end
 
@@ -9555,6 +9562,8 @@ defmodule ExLisp.Builtins do
       _ -> nil
     end
   end
+
+  def array_has_fill_pointer_p(string) when is_binary(string), do: nil
 
   def array_has_fill_pointer_p(other),
     do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :array)
@@ -11553,11 +11562,17 @@ defmodule ExLisp.Builtins do
         expected_type: [:or, [:integer, 1, :*], [:float, 0, :*]]
       )
 
-  def make_random_state(args \\ nil)
+  def make_random_state, do: clone_random_state(nil)
+  def make_random_state(state) when state in [nil, :t], do: clone_random_state(state)
+  def make_random_state({:random_state, _} = state), do: clone_random_state(state)
 
-  def make_random_state([]), do: clone_random_state(nil)
-  def make_random_state([state]), do: clone_random_state(state)
-  def make_random_state(state), do: clone_random_state(state)
+  def make_random_state(other),
+    do:
+      ExLisp.Condition.error(
+        :type_error,
+        datum: other,
+        expected_type: [:or, [:member, nil, :t], :random_state]
+      )
 
   defp clone_random_state(:t) do
     unique = System.unique_integer([:positive, :monotonic])

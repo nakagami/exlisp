@@ -370,6 +370,19 @@ defmodule ExLisp.Type do
 
   defp do_typep(val, :ratio), do: match?(%ExLisp.Ratio{}, val)
   defp do_typep(val, :complex), do: match?({:complex, _, _}, val)
+  defp do_typep(val, :random_state), do: match?({:random_state, _}, val)
+
+  defp do_typep({:array, _, tid}, :fill_pointer_vector) do
+    case :ets.lookup(tid, :__meta__) do
+      [{:__meta__, %{fill_pointer: fp, dimensions: dims}}] ->
+        is_integer(fp) and length(dims) == 1
+
+      _ ->
+        false
+    end
+  end
+
+  defp do_typep(_val, :fill_pointer_vector), do: false
   defp do_typep(val, :integer), do: is_integer(val)
   defp do_typep(val, :signed_byte), do: is_integer(val)
   defp do_typep(val, :unsigned_byte), do: is_integer(val) and val >= 0
