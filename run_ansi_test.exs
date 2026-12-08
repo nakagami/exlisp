@@ -26,8 +26,12 @@ if System.argv() == [] and is_nil(System.get_env("ANSI_TEST_SHARD")) and
       _ -> raise "ANSI_TEST_JOBS must be a positive integer, got: #{inspect(jobs_value)}"
     end
 
-  mix = System.find_executable("mix") || raise "mix executable was not found"
+  elixir = System.find_executable("elixir") || raise "elixir executable was not found"
   script = __ENV__.file
+
+  code_path_args =
+    :code.get_path()
+    |> Enum.flat_map(fn path -> ["-pa", List.to_string(path)] end)
 
   IO.puts("Running all ANSI-TEST suites with #{jobs} parallel shards.")
 
@@ -36,7 +40,10 @@ if System.argv() == [] and is_nil(System.get_env("ANSI_TEST_SHARD")) and
     |> Task.async_stream(
       fn shard ->
         {output, status} =
-          System.cmd(mix, ["run", script],
+          System.cmd(
+            elixir,
+            code_path_args ++
+              ["-e", "Application.ensure_all_started(:exlisp)", "-r", script],
             env: [
               {"ANSI_TEST_SHARDS", Integer.to_string(jobs)},
               {"ANSI_TEST_SHARD", Integer.to_string(shard)}
@@ -807,7 +814,9 @@ suite_weights = %{
   "MIN" => 25,
   "BIT-ANDC1" => 23,
   "FIND" => 21,
+  "REMOVE" => 165,
   "CHARACTER" => 21,
+  "STRING-COMPARISONS" => 175,
   "OPEN" => 20,
   "BIT-XOR" => 19,
   "BIT-ANDC2" => 18,
