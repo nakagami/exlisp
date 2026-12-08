@@ -9,6 +9,159 @@ defmodule ExLisp.Evaluator do
   alias ExLisp.Env
   alias ExLisp.MutableCons
 
+  @compound_dispatch_names [
+    :+,
+    :-,
+    :*,
+    :/,
+    :"1+",
+    :"1-",
+    :<,
+    :<=,
+    :>,
+    :>=,
+    :=,
+    :"/=",
+    :car,
+    :cdr,
+    :cons,
+    :not,
+    :null,
+    :eq,
+    :eql,
+    :equal,
+    :aref,
+    :svref,
+    :funcall,
+    :quote,
+    :function,
+    :progn,
+    :prog1,
+    :prog2,
+    :if,
+    :when,
+    :unless,
+    :cond,
+    :case,
+    :ecase,
+    :ccase,
+    :typecase,
+    :etypecase,
+    :ctypecase,
+    :and,
+    :or,
+    :let,
+    :"let*",
+    :let_star,
+    :setq,
+    :setf,
+    :psetq,
+    :psetf,
+    :incf,
+    :decf,
+    :push,
+    :pushnew,
+    :pop,
+    :remf,
+    :rotatef,
+    :shiftf,
+    :destructuring_bind,
+    :"destructuring-bind",
+    :defvar,
+    :defparameter,
+    :defconstant,
+    :defun,
+    :defmacro,
+    :define_symbol_macro,
+    :"define-symbol-macro",
+    :lambda,
+    :block,
+    :return_from,
+    :return,
+    :loop,
+    :dotimes,
+    :dolist,
+    :do,
+    :"do*",
+    :do_star,
+    :prog,
+    :"prog*",
+    :prog_star,
+    :tagbody,
+    :go,
+    :progv,
+    :multiple_value_bind,
+    :"multiple-value-bind",
+    :multiple_value_prog1,
+    :multiple_value_list,
+    :nth_value,
+    :multiple_value_call,
+    :multiple_value_setq,
+    :"multiple-value-setq",
+    :flet,
+    :labels,
+    :macrolet,
+    :symbol_macrolet,
+    :with_accessors,
+    :"with-accessors",
+    :with_slots,
+    :"with-slots",
+    :do_symbols,
+    :"do-symbols",
+    :do_all_symbols,
+    :"do-all-symbols",
+    :catch,
+    :throw,
+    :unwind_protect,
+    :"unwind-protect",
+    :locally,
+    :eval_when,
+    :load_time_value,
+    :"load-time-value",
+    :ignore_errors,
+    :"ignore-errors",
+    :handler_bind,
+    :"handler-bind",
+    :handler_case,
+    :"handler-case",
+    :restart_bind,
+    :"restart-bind",
+    :restart_case,
+    :"restart-case",
+    :with_simple_restart,
+    :"with-simple-restart",
+    :define_condition,
+    :"define-condition",
+    :with_open_file,
+    :"with-open-file",
+    :defstruct,
+    :defclass,
+    :defgeneric,
+    :defmethod,
+    :call_next_method,
+    :"call-next-method",
+    :next_method_p,
+    :"next-method-p",
+    :check_type,
+    :"check-type",
+    :assert,
+    :the,
+    :deftype,
+    :time,
+    :in_package,
+    :provide,
+    :require,
+    :defsystem,
+    :eval
+  ]
+  @compound_dispatch_ops MapSet.new(
+                           @compound_dispatch_names ++
+                             Enum.map(@compound_dispatch_names, fn name ->
+                               String.to_atom("_cl_#{name}_")
+                             end) ++
+                             [:_cl_1plus_, :_cl_1minus_]
+                         )
+
   @doc """
   Evaluates an AST expression in the given lexical environment.
   """
@@ -208,6 +361,14 @@ defmodule ExLisp.Evaluator do
   defp eval_compound(op_node, args, full_form, env) do
     op = normalize_qualified_op(LispBeam.extract_op_name(op_node))
 
+    if direct_global_call?(op, env) do
+      eval_call(op, args, env)
+    else
+      eval_compound_dispatched(op, op_node, args, full_form, env)
+    end
+  end
+
+  defp eval_compound_dispatched(op, op_node, args, full_form, env) do
     case op do
       # Direct fast paths for builtins (when not shadowed by flet/labels)
       op when op in [:+, :"_cl_+_"] and not is_map_key(env, {:fun, op}) ->
@@ -1580,6 +1741,14 @@ defmodule ExLisp.Evaluator do
             end
         end
     end
+  end
+
+  defp direct_global_call?(op, env) do
+    not MapSet.member?(@compound_dispatch_ops, op) and
+      not is_map_key(env, {:fun, op}) and
+      not is_map_key(env, {:macro, op}) and
+      :persistent_term.get({:exlisp_fun, op}, :__not_found__) != :__not_found__ and
+      :persistent_term.get({:exlisp_macro, op}, :__not_found__) == :__not_found__
   end
 
   defp normalize_qualified_op(op) when is_atom(op) do

@@ -2071,11 +2071,11 @@ defmodule ExLisp.Builtins do
   def num_eq([a, b]), do: num_eq_two(a, b)
 
   def num_eq(args) when is_list(args) do
-    args
-    |> Enum.chunk_every(2, 1, :discard)
-    |> Enum.all?(fn [a, b] -> compare_nums(a, b) == :eq end)
-    |> lisp_bool()
+    lisp_bool(num_eq_chain?(args))
   end
+
+  defp num_eq_chain?([_]), do: true
+  defp num_eq_chain?([a, b | rest]), do: compare_nums(a, b) == :eq and num_eq_chain?([b | rest])
 
   def num_neq(a, b), do: num_neq_two(a, b)
   def num_neq([]), do: ExLisp.Condition.error(:program_error, "/= requires at least 1 argument")
@@ -2099,11 +2099,11 @@ defmodule ExLisp.Builtins do
   def num_lt([a, b]), do: num_lt_two(a, b)
 
   def num_lt(args) when is_list(args) do
-    args
-    |> Enum.chunk_every(2, 1, :discard)
-    |> Enum.all?(fn [a, b] -> compare_nums(a, b) == :lt end)
-    |> lisp_bool()
+    lisp_bool(num_lt_chain?(args))
   end
+
+  defp num_lt_chain?([_]), do: true
+  defp num_lt_chain?([a, b | rest]), do: compare_nums(a, b) == :lt and num_lt_chain?([b | rest])
 
   def num_lte(a, b), do: num_lte_two(a, b)
   def num_lte([]), do: ExLisp.Condition.error(:program_error, "<= requires at least 1 argument")
@@ -2111,11 +2111,13 @@ defmodule ExLisp.Builtins do
   def num_lte([a, b]), do: num_lte_two(a, b)
 
   def num_lte(args) when is_list(args) do
-    args
-    |> Enum.chunk_every(2, 1, :discard)
-    |> Enum.all?(fn [a, b] -> compare_nums(a, b) in [:lt, :eq] end)
-    |> lisp_bool()
+    lisp_bool(num_lte_chain?(args))
   end
+
+  defp num_lte_chain?([_]), do: true
+
+  defp num_lte_chain?([a, b | rest]),
+    do: compare_nums(a, b) in [:lt, :eq] and num_lte_chain?([b | rest])
 
   def num_gt(a, b), do: num_gt_two(a, b)
   def num_gt([]), do: ExLisp.Condition.error(:program_error, "> requires at least 1 argument")
@@ -2123,11 +2125,11 @@ defmodule ExLisp.Builtins do
   def num_gt([a, b]), do: num_gt_two(a, b)
 
   def num_gt(args) when is_list(args) do
-    args
-    |> Enum.chunk_every(2, 1, :discard)
-    |> Enum.all?(fn [a, b] -> compare_nums(a, b) == :gt end)
-    |> lisp_bool()
+    lisp_bool(num_gt_chain?(args))
   end
+
+  defp num_gt_chain?([_]), do: true
+  defp num_gt_chain?([a, b | rest]), do: compare_nums(a, b) == :gt and num_gt_chain?([b | rest])
 
   def num_gte(a, b), do: num_gte_two(a, b)
   def num_gte([]), do: ExLisp.Condition.error(:program_error, ">= requires at least 1 argument")
@@ -2135,11 +2137,13 @@ defmodule ExLisp.Builtins do
   def num_gte([a, b]), do: num_gte_two(a, b)
 
   def num_gte(args) when is_list(args) do
-    args
-    |> Enum.chunk_every(2, 1, :discard)
-    |> Enum.all?(fn [a, b] -> compare_nums(a, b) in [:gt, :eq] end)
-    |> lisp_bool()
+    lisp_bool(num_gte_chain?(args))
   end
+
+  defp num_gte_chain?([_]), do: true
+
+  defp num_gte_chain?([a, b | rest]),
+    do: compare_nums(a, b) in [:gt, :eq] and num_gte_chain?([b | rest])
 
   # --- Equality and predicates ---
 

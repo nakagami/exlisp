@@ -175,10 +175,13 @@ defmodule ExLisp.Package do
                   name
 
                 nil ->
+                  Process.put(:exlisp_current_package, "COMMON-LISP-USER")
                   "COMMON-LISP-USER"
               end
             rescue
-              _ -> "COMMON-LISP-USER"
+              _ ->
+                Process.put(:exlisp_current_package, "COMMON-LISP-USER")
+                "COMMON-LISP-USER"
             end
 
           cached ->
