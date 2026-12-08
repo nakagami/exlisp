@@ -7194,7 +7194,10 @@ defmodule ExLisp.Builtins do
         run_string_compare(sub_chars1, sub_chars2, start1, comparison, case_fold)
 
       _ ->
-        raise ArgumentError, "String comparison requires at least 2 string arguments"
+        ExLisp.Condition.error(
+          :program_error,
+          "String comparison requires at least two string arguments"
+        )
     end
   end
 
