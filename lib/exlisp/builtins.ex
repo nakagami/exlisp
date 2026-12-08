@@ -251,6 +251,7 @@ defmodule ExLisp.Builtins do
                        :import,
                        :provide,
                        :require,
+                       :read,
                        :parse_integer,
                        :read_from_string,
                        :open,
@@ -9638,11 +9639,25 @@ defmodule ExLisp.Builtins do
         stream = ExLisp.Stream.standard_input_stream()
 
         case read_one_s_expr(stream) do
-          {:ok, val} -> val
-          :eof -> raise "End of file on standard input"
+          {:ok, val} ->
+            val
+
+          :eof ->
+            ExLisp.Condition.error(
+              :end_of_file,
+              stream: ExLisp.Stream.standard_input_stream(),
+              format_control: "End of file on standard input"
+            )
         end
 
       [source | rest] ->
+        if length(rest) > 3 do
+          ExLisp.Condition.error(
+            :program_error,
+            format_control: "READ accepts at most four arguments"
+          )
+        end
+
         eof_error_p =
           case rest do
             [p | _] -> p not in [nil, nil, false]
@@ -9659,7 +9674,15 @@ defmodule ExLisp.Builtins do
           trimmed = String.trim(source)
 
           if trimmed == "" do
-            if eof_error_p, do: raise("End of file on input string"), else: eof_val
+            if eof_error_p do
+              ExLisp.Condition.error(
+                :end_of_file,
+                stream: source,
+                format_control: "End of file on input string"
+              )
+            else
+              eof_val
+            end
           else
             parse_read_expr(trimmed)
           end
@@ -9678,7 +9701,22 @@ defmodule ExLisp.Builtins do
               val
 
             :eof ->
-              if eof_error_p, do: raise("End of file on stream"), else: eof_val
+              if eof_error_p do
+                ExLisp.Condition.error(
+                  :end_of_file,
+                  stream: device,
+                  format_control: "End of file on stream"
+                )
+              else
+                eof_val
+              end
+
+            :incomplete ->
+              ExLisp.Condition.error(
+                :end_of_file,
+                stream: device,
+                format_control: "End of file while reading an expression"
+              )
           end
         end
     end
@@ -9712,6 +9750,9 @@ defmodule ExLisp.Builtins do
 
           :eof ->
             :eof
+
+          :incomplete ->
+            :incomplete
         end
 
       _ ->
@@ -9792,11 +9833,13 @@ defmodule ExLisp.Builtins do
     end
   end
 
-  defp scan_first_expr([], consumed, _stack, _in_str, _in_cmt, _block_depth, current) do
-    if current != [] do
+  defp scan_first_expr([], consumed, stack, in_str, _in_cmt, block_depth, current) do
+    if current != [] and stack == [] and not in_str and block_depth == 0 do
       {:ok, current |> Enum.reverse() |> List.to_string(), consumed}
     else
-      :eof
+      if current != [] or stack != [] or in_str or block_depth > 0,
+        do: :incomplete,
+        else: :eof
     end
   end
 
@@ -11675,11 +11718,14 @@ defmodule ExLisp.Builtins do
   def make_package(args) when is_list(args) do
     case args do
       [name | opts] ->
-        opt_kw = Enum.chunk_every(opts, 2) |> Enum.map(fn [k, v] -> {k, v} end)
+        opt_kw = parse_lisp_keywords(opts, [:nicknames, :use])
         ExLisp.Package.make_package(name, opt_kw)
 
-      name ->
-        ExLisp.Package.make_package(name)
+      [] ->
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "MAKE-PACKAGE requires a package name"
+        )
     end
   end
 

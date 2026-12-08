@@ -1846,9 +1846,7 @@ defmodule ExLisp.Package do
 
     name = package_designator_string(name_designator)
 
-    if find_package(name) do
-      raise RuntimeError, "Package #{name} already exists"
-    end
+    signal_existing_package_error(name)
 
     nicks =
       case Keyword.get(options, :nicknames, []) do
@@ -1861,6 +1859,8 @@ defmodule ExLisp.Package do
         single ->
           [package_designator_string(single)]
       end
+
+    Enum.each(nicks, &signal_existing_package_error/1)
 
     uses =
       case Keyword.get(options, :use, ["COMMON-LISP"]) do
@@ -1899,6 +1899,23 @@ defmodule ExLisp.Package do
     end)
 
     pkg
+  end
+
+  defp signal_existing_package_error(name) do
+    if existing = find_package(name) do
+      condition = ExLisp.Condition.make_condition(:package_error, package: existing)
+
+      restart = %{
+        name: :continue,
+        fun: fn -> nil end,
+        report: fn stream -> IO.write(stream, "Continue creating the package") end,
+        test: fn _ -> true end
+      }
+
+      ExLisp.Condition.push_restarts([restart], fn ->
+        ExLisp.Condition.signal(condition)
+      end)
+    end
   end
 
   def delete_package(pkg_designator) do
