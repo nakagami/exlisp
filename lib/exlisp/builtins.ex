@@ -254,6 +254,8 @@ defmodule ExLisp.Builtins do
                        :read,
                        :parse_integer,
                        :read_from_string,
+                       :read_line,
+                       :peek_char,
                        :open,
                        :write_sequence,
                        :write_string,
@@ -3760,17 +3762,18 @@ defmodule ExLisp.Builtins do
   def revappend(args) when is_list(args) do
     case args do
       [list1, list2] ->
-        l1 = if is_list(list1), do: list1, else: []
-        l2 = if list2 in [nil, []], do: [], else: list2
+        l1 = ensure_list_arg(list1)
+        l2 = list2
 
-        if is_list(l2) do
+        if l2 == nil or (is_list(l2) and proper_list?(l2)) do
+          l2 = l2 || []
           Enum.reverse(l1) ++ l2
         else
           Enum.reduce(l1, l2, fn elem, acc -> [elem | acc] end)
         end
 
       _ ->
-        raise ArgumentError, "revappend requires 2 arguments"
+        ExLisp.Condition.error(:program_error, "REVAPPEND requires two arguments")
     end
   end
 
@@ -12944,11 +12947,12 @@ defmodule ExLisp.Builtins do
 
   def peek_char(args) when is_list(args) do
     case args do
-      [t, s, e, v | _] -> ExLisp.Stream.peek_char(t, s, e, v)
+      [t, s, e, v] -> ExLisp.Stream.peek_char(t, s, e, v)
       [t, s, e] -> ExLisp.Stream.peek_char(t, s, e, nil)
       [t, s] -> ExLisp.Stream.peek_char(t, s, :t, nil)
       [t] -> ExLisp.Stream.peek_char(t, nil, :t, nil)
       [] -> ExLisp.Stream.peek_char(nil, nil, :t, nil)
+      _ -> ExLisp.Condition.error(:program_error, "PEEK-CHAR accepts at most five arguments")
     end
   end
 
@@ -12961,11 +12965,12 @@ defmodule ExLisp.Builtins do
 
   def read_line(args) when is_list(args) do
     case args do
-      [s, e, v, r | _] -> ExLisp.Stream.read_line_mv(s, e, v, r)
+      [s, e, v, r] -> ExLisp.Stream.read_line_mv(s, e, v, r)
       [s, e, v] -> ExLisp.Stream.read_line_mv(s, e, v)
       [s, e] -> ExLisp.Stream.read_line_mv(s, e, nil)
       [s] -> ExLisp.Stream.read_line_mv(s, :t, nil)
       [] -> ExLisp.Stream.read_line_mv(nil, :t, nil)
+      _ -> ExLisp.Condition.error(:program_error, "READ-LINE accepts at most four arguments")
     end
   end
 
@@ -12988,6 +12993,7 @@ defmodule ExLisp.Builtins do
   def read_line_mv(s), do: ExLisp.Stream.read_line_mv(s, :t, nil)
   def read_line_mv(s, e), do: ExLisp.Stream.read_line_mv(s, e, nil)
   def read_line_mv(s, e, v), do: ExLisp.Stream.read_line_mv(s, e, v)
+  def read_line_mv(s, e, v, r), do: ExLisp.Stream.read_line_mv(s, e, v, r)
 
   def read_sequence(args) when is_list(args) do
     case args do

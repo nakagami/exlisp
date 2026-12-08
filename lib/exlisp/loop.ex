@@ -1465,7 +1465,10 @@ defmodule ExLisp.Loop do
 
     Enum.reduce(all_vars, MapSet.new(), fn var, seen ->
       if MapSet.member?(seen, var) do
-        raise ArgumentError, "Duplicate loop variable: #{var}"
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "Duplicate loop variable: #{var}"
+        )
       else
         MapSet.put(seen, var)
       end

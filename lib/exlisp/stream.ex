@@ -748,7 +748,7 @@ defmodule ExLisp.Stream do
 
           case read_char(in_s, nil, :eof) do
             :eof ->
-              handle_eof(eof_error_p, eof_value)
+              handle_eof(eof_error_p, eof_value, in_s)
 
             %ExLisp.Character{} = c ->
               unless input_unread, do: write_char(c, out_s)
@@ -838,7 +838,7 @@ defmodule ExLisp.Stream do
       %__MODULE__{type: :echo, extra: %{input: input, output: output}} ->
         case read_char_no_hang(input, nil, :eof, recursive_p) do
           :eof ->
-            handle_eof(eof_error_p, eof_value)
+            handle_eof(eof_error_p, eof_value, input)
 
           %ExLisp.Character{} = char ->
             write_char(char, output)
@@ -892,7 +892,7 @@ defmodule ExLisp.Stream do
       %__MODULE__{type: :echo, extra: %{input: input, output: output}} ->
         case read_byte(input, nil, :eof) do
           :eof ->
-            handle_eof(eof_error_p, eof_value)
+            handle_eof(eof_error_p, eof_value, input)
 
           byte when is_integer(byte) ->
             write_byte(byte, output)
@@ -927,13 +927,13 @@ defmodule ExLisp.Stream do
       [] ->
         case IO.getn(pid, "", 1) do
           :eof ->
-            handle_eof(eof_error_p, eof_value)
+            handle_eof(eof_error_p, eof_value, s_ref)
 
           {:error, _} ->
-            handle_eof(eof_error_p, eof_value)
+            handle_eof(eof_error_p, eof_value, s_ref)
 
           "" ->
-            handle_eof(eof_error_p, eof_value)
+            handle_eof(eof_error_p, eof_value, s_ref)
 
           <<c::utf8>> ->
             c
@@ -1051,12 +1051,9 @@ defmodule ExLisp.Stream do
   end
 
   defp read_until_peek(stream, eof_error_p, eof_value, predicate) do
-    case read_char(stream, eof_error_p, eof_value) do
-      value when eof_error_p in [nil, false] and value == eof_value ->
-        value
-
+    case read_char(stream, nil, :eof) do
       :eof ->
-        :eof
+        handle_eof(eof_error_p, eof_value, stream)
 
       character ->
         if predicate.(character),
@@ -1104,7 +1101,7 @@ defmodule ExLisp.Stream do
       _ ->
         case IO.read(:stdio, :line) do
           :eof ->
-            res = handle_eof(eof_error_p, eof_value)
+            res = handle_eof(eof_error_p, eof_value, s)
             [:_values_, [res, :t]]
 
           line when is_binary(line) ->
@@ -1121,7 +1118,7 @@ defmodule ExLisp.Stream do
   defp read_line_generic(s, eof_error_p, eof_value) do
     case read_char(s, nil, :eof) do
       :eof ->
-        res = handle_eof(eof_error_p, eof_value)
+        res = handle_eof(eof_error_p, eof_value, s)
         [:_values_, [res, :t]]
 
       %ExLisp.Character{code: c} ->
@@ -1152,11 +1149,11 @@ defmodule ExLisp.Stream do
   defp read_line_from_pid(pid, eof_error_p, eof_value) do
     case IO.read(pid, :line) do
       :eof ->
-        res = handle_eof(eof_error_p, eof_value)
+        res = handle_eof(eof_error_p, eof_value, pid)
         [:_values_, [res, :t]]
 
       {:error, _} ->
-        res = handle_eof(eof_error_p, eof_value)
+        res = handle_eof(eof_error_p, eof_value, pid)
         [:_values_, [res, :t]]
 
       line when is_binary(line) ->
@@ -1817,12 +1814,19 @@ defmodule ExLisp.Stream do
 
   defp clear_buffered_input(_), do: :ok
 
-  defp handle_eof(:t, _eof_val),
-    do: ExLisp.Condition.error(:end_of_file, "End of file on stream")
+  defp handle_eof(eof_error_p, eof_value, stream \\ nil)
 
-  defp handle_eof(nil, eof_val), do: eof_val
-  defp handle_eof(false, eof_val), do: eof_val
-  defp handle_eof(_, eof_val), do: eof_val
+  defp handle_eof(:t, _eof_val, stream),
+    do:
+      ExLisp.Condition.error(
+        :end_of_file,
+        stream: stream,
+        format_control: "End of file on stream"
+      )
+
+  defp handle_eof(nil, eof_val, _stream), do: eof_val
+  defp handle_eof(false, eof_val, _stream), do: eof_val
+  defp handle_eof(_, eof_val, _stream), do: eof_val
 
   defp stream_id(%__MODULE__{id: id}) when id != nil, do: id
   defp stream_id(pid) when is_pid(pid), do: pid
