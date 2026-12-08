@@ -715,6 +715,20 @@ defmodule ExLisp.Builtins do
       :parse_integer ->
         parse_integer(args)
 
+      :read_byte ->
+        case args do
+          [stream] -> read_byte(stream)
+          [stream, eof_error_p] -> read_byte(stream, eof_error_p)
+          [stream, eof_error_p, eof_value] -> read_byte(stream, eof_error_p, eof_value)
+          _ -> ExLisp.Condition.error(:program_error, "READ-BYTE requires a stream")
+        end
+
+      :write_byte ->
+        case args do
+          [byte, stream] -> write_byte(byte, stream)
+          _ -> ExLisp.Condition.error(:program_error, "WRITE-BYTE requires byte and stream")
+        end
+
       :make_symbol ->
         case args do
           [name] ->
@@ -8121,15 +8135,35 @@ defmodule ExLisp.Builtins do
   def make_array(args) when is_list(args) do
     case args do
       [dims | rest] ->
-        opts = parse_lisp_keywords(rest)
+        opts =
+          parse_lisp_keywords(rest, [
+            :element_type,
+            :initial_element,
+            :initial_contents,
+            :adjustable,
+            :fill_pointer,
+            :displaced_to,
+            :displaced_index_offset
+          ])
 
         dimensions =
           cond do
-            is_nil(dims) -> []
-            is_integer(dims) -> [dims]
-            is_list(dims) -> dims
-            true -> [0]
+            is_nil(dims) ->
+              []
+
+            is_integer(dims) ->
+              [dims]
+
+            is_list(dims) and proper_list?(dims) ->
+              dims
+
+            true ->
+              ExLisp.Condition.error(:type_error, datum: dims, expected_type: :array_dimensions)
           end
+
+        unless Enum.all?(dimensions, &(is_integer(&1) and &1 >= 0)) do
+          ExLisp.Condition.error(:type_error, datum: dims, expected_type: :array_dimensions)
+        end
 
         initial_element = Keyword.get(opts, :initial_element, nil)
         initial_contents = Keyword.get(opts, :initial_contents, nil)
@@ -8199,7 +8233,7 @@ defmodule ExLisp.Builtins do
         {:array, dimensions, tid}
 
       _ ->
-        raise ArgumentError, "make-array requires dimensions"
+        ExLisp.Condition.error(:program_error, "MAKE-ARRAY requires dimensions")
     end
   end
 
@@ -8905,15 +8939,34 @@ defmodule ExLisp.Builtins do
   end
 
   def adjust_array([{:array, _old_dims, tid} = arr, new_dims | rest_opts]) do
-    opts = parse_lisp_keywords(rest_opts)
+    opts =
+      parse_lisp_keywords(rest_opts, [
+        :element_type,
+        :initial_element,
+        :initial_contents,
+        :fill_pointer,
+        :displaced_to,
+        :displaced_index_offset
+      ])
 
     dimensions =
       cond do
-        is_nil(new_dims) -> []
-        is_integer(new_dims) -> [new_dims]
-        is_list(new_dims) -> new_dims
-        true -> [0]
+        is_nil(new_dims) ->
+          []
+
+        is_integer(new_dims) ->
+          [new_dims]
+
+        is_list(new_dims) and proper_list?(new_dims) ->
+          new_dims
+
+        true ->
+          ExLisp.Condition.error(:type_error, datum: new_dims, expected_type: :array_dimensions)
       end
+
+    unless Enum.all?(dimensions, &(is_integer(&1) and &1 >= 0)) do
+      ExLisp.Condition.error(:type_error, datum: new_dims, expected_type: :array_dimensions)
+    end
 
     old_meta =
       case :ets.lookup(tid, :__meta__) do
@@ -8998,6 +9051,16 @@ defmodule ExLisp.Builtins do
 
     :ets.insert(new_tid, {:__meta__, new_meta})
     if adjustable, do: arr, else: {:array, dimensions, new_tid}
+  end
+
+  def adjust_array(args) when is_list(args) do
+    case args do
+      [other, _ | _] ->
+        ExLisp.Condition.error(:type_error, datum: other, expected_type: :array)
+
+      _ ->
+        ExLisp.Condition.error(:program_error, "ADJUST-ARRAY requires array and dimensions")
+    end
   end
 
   def adjust_array(arr, new_dims), do: adjust_array([arr, new_dims])
@@ -9197,7 +9260,13 @@ defmodule ExLisp.Builtins do
 
   def array_has_fill_pointer_p(_), do: nil
 
-  def adjustable_array_p([arr]), do: adjustable_array_p(arr)
+  def adjustable_array_p(args) when is_list(args) do
+    if args == [] do
+      ExLisp.Condition.error(:program_error, "ADJUSTABLE-ARRAY-P requires one argument")
+    else
+      ExLisp.Condition.error(:type_error, datum: args, expected_type: :array)
+    end
+  end
 
   def adjustable_array_p({:array, _, tid}) do
     case :ets.lookup(tid, :__meta__) do
@@ -9206,7 +9275,11 @@ defmodule ExLisp.Builtins do
     end
   end
 
-  def adjustable_array_p(_), do: nil
+  def adjustable_array_p(array) when is_binary(array), do: nil
+
+  def adjustable_array_p(other) do
+    ExLisp.Condition.error(:type_error, datum: other, expected_type: :array)
+  end
 
   # --- Bit vector / Bit array operations ---
 
@@ -9730,6 +9803,10 @@ defmodule ExLisp.Builtins do
   def read_from_string(args) when is_list(args) do
     case args do
       [string | rest] ->
+        unless stringp(string) == :t do
+          ExLisp.Condition.error(:type_error, datum: string, expected_type: :string)
+        end
+
         {eof_error_p, eof_value, keyword_args} =
           case rest do
             [eof_error_p, eof_value | keyword_args] -> {eof_error_p, eof_value, keyword_args}
@@ -9742,6 +9819,16 @@ defmodule ExLisp.Builtins do
         end_pos = Keyword.get(options, :end)
         preserve_whitespace = Keyword.get(options, :preserve_whitespace, nil) not in [nil, false]
         original = to_string_val(string)
+        original_length = String.length(original)
+
+        unless is_integer(start) and start >= 0 and start <= original_length do
+          ExLisp.Condition.error(:type_error, datum: start, expected_type: :bounding_index)
+        end
+
+        unless is_nil(end_pos) or
+                 (is_integer(end_pos) and end_pos >= start and end_pos <= original_length) do
+          ExLisp.Condition.error(:type_error, datum: end_pos, expected_type: :bounding_index)
+        end
 
         str =
           if is_integer(end_pos) do
@@ -9759,6 +9846,7 @@ defmodule ExLisp.Builtins do
 
         if read_suppressed do
           source_chars = String.to_charlist(str)
+          validate_suppressed_syntax!(str)
 
           case scan_first_expr(source_chars, 0, [], false, false, 0, []) do
             {:ok, _expression, consumed_count} ->
@@ -9774,6 +9862,9 @@ defmodule ExLisp.Builtins do
 
             :eof ->
               values(nil, start + String.length(str))
+
+            :incomplete ->
+              ExLisp.Condition.error(:reader_error, "Incomplete form under read suppression")
           end
         else
           readtable =
@@ -9844,16 +9935,26 @@ defmodule ExLisp.Builtins do
 
               :eof ->
                 if eof_error_p in [:t, true] do
-                  ExLisp.Condition.error(:end_of_file, "Unexpected end of input")
+                  ExLisp.Condition.error(
+                    :end_of_file,
+                    stream: ExLisp.Stream.make_string_input_stream(str),
+                    format_control: "Unexpected end of input"
+                  )
                 else
                   values(eof_value, start)
                 end
+
+              :incomplete ->
+                ExLisp.Condition.error(
+                  :reader_error,
+                  "Incomplete form while reading from string"
+                )
             end
           end
         end
 
       _ ->
-        values(nil, 0)
+        ExLisp.Condition.error(:program_error, "READ-FROM-STRING requires a string")
     end
   end
 
@@ -10200,6 +10301,19 @@ defmodule ExLisp.Builtins do
   # General character
   defp scan_first_expr([c | rest], consumed, stack, false, false, 0, current) do
     scan_first_expr(rest, consumed + 1, stack, false, false, 0, [c | current])
+  end
+
+  defp validate_suppressed_syntax!(str) do
+    trimmed = String.trim_leading(str, " \t\n\r")
+
+    if String.starts_with?(trimmed, "' )") or String.starts_with?(trimmed, "')") or
+         trimmed in ["#<", "# ", "#)"] do
+      ExLisp.Condition.error(
+        :reader_error,
+        stream: ExLisp.Stream.make_string_input_stream(str),
+        format_control: "Invalid reader syntax"
+      )
+    end
   end
 
   defp read_from_io_device(device) do
@@ -13757,10 +13871,29 @@ defmodule ExLisp.Builtins do
 
   def call_method(method, args \\ []), do: ExLisp.CLOS.call_method(method, args)
 
-  def read_byte(stream \\ nil, eof_error_p \\ :t, eof_value \\ nil),
+  def read_byte(stream) do
+    unless ExLisp.Stream.streamp(stream) == :t do
+      ExLisp.Condition.error(:type_error, datum: stream, expected_type: :stream)
+    end
+
+    ExLisp.Stream.read_byte(stream, :t, nil)
+  end
+
+  def read_byte(stream, eof_error_p), do: ExLisp.Stream.read_byte(stream, eof_error_p, nil)
+
+  def read_byte(stream, eof_error_p, eof_value),
     do: ExLisp.Stream.read_byte(stream, eof_error_p, eof_value)
 
-  def write_byte(byte, stream \\ nil), do: ExLisp.Stream.write_byte(byte, stream)
+  def write_byte(_byte),
+    do: ExLisp.Condition.error(:program_error, "WRITE-BYTE requires a stream")
+
+  def write_byte(byte, stream) do
+    unless ExLisp.Stream.streamp(stream) == :t do
+      ExLisp.Condition.error(:type_error, datum: stream, expected_type: :stream)
+    end
+
+    ExLisp.Stream.write_byte(byte, stream)
+  end
 
   def read_char_no_hang(
         stream \\ nil,

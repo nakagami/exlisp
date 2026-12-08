@@ -714,7 +714,7 @@ defmodule ExLisp.Stream do
     raw_res =
       case s do
         %__MODULE__{type: :concatenated, extra: %{streams: []}} ->
-          handle_eof(eof_error_p, eof_value)
+          handle_eof(eof_error_p, eof_value, s)
 
         %__MODULE__{id: id, type: :concatenated, extra: %{streams: initial_streams}} =
             concat_s ->
@@ -876,6 +876,9 @@ defmodule ExLisp.Stream do
   def read_byte(stream \\ nil, eof_error_p \\ :t, eof_value \\ nil) do
     s = resolve_input_stream(stream)
 
+    unless binary_output_stream?(s),
+      do: ExLisp.Condition.error(:type_error, datum: s, expected_type: :binary_stream)
+
     case s do
       %__MODULE__{type: :concatenated, extra: %{streams: []}} ->
         handle_eof(eof_error_p, eof_value)
@@ -905,14 +908,8 @@ defmodule ExLisp.Stream do
       %__MODULE__{device: pid} when is_pid(pid) ->
         read_byte_from_pid(pid, s, eof_error_p, eof_value)
 
-      pid when is_pid(pid) ->
-        read_byte_from_pid(pid, pid, eof_error_p, eof_value)
-
-      :stdio ->
-        read_byte_from_pid(:stdio, :stdio, eof_error_p, eof_value)
-
       _ ->
-        handle_eof(eof_error_p, eof_value)
+        handle_eof(eof_error_p, eof_value, s)
     end
   end
 
@@ -968,13 +965,13 @@ defmodule ExLisp.Stream do
             :binary.decode_unsigned(bytes)
 
           :eof ->
-            handle_eof(eof_error_p, eof_value)
+            handle_eof(eof_error_p, eof_value, s_ref)
 
           {:error, _} ->
-            handle_eof(eof_error_p, eof_value)
+            handle_eof(eof_error_p, eof_value, s_ref)
 
           _ ->
-            handle_eof(eof_error_p, eof_value)
+            handle_eof(eof_error_p, eof_value, s_ref)
         end
     end
   end
@@ -1286,6 +1283,10 @@ defmodule ExLisp.Stream do
 
   def write_byte(byte, stream) when is_integer(byte) and byte >= 0 do
     s = resolve_output_stream(stream)
+
+    unless binary_output_stream?(s),
+      do: ExLisp.Condition.error(:type_error, datum: s, expected_type: :binary_stream)
+
     width = element_type_width(stream_element_type(s))
     max_value = Bitwise.bsl(1, width * 8) - 1
 
@@ -1302,6 +1303,16 @@ defmodule ExLisp.Stream do
   def write_byte(byte, _stream) do
     raise ArgumentError, "BYTE must be an octet, got: #{inspect(byte)}"
   end
+
+  defp binary_input_stream?(%__MODULE__{type: :string_input}), do: true
+
+  defp binary_input_stream?(%__MODULE__{} = stream),
+    do: binary_element_type?(stream_element_type(stream))
+
+  defp binary_input_stream?(_), do: false
+
+  defp binary_output_stream?(%__MODULE__{type: :string_output}), do: true
+  defp binary_output_stream?(stream), do: binary_input_stream?(stream)
 
   defp resolve_file_element_type(path) do
     case :ets.whereis(:exlisp_file_element_types) do
