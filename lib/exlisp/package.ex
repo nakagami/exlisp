@@ -3032,7 +3032,7 @@ defmodule ExLisp.Package do
           remember_symbol_package(qualified, source_pkg)
         end
 
-      symbol when is_atom(symbol) ->
+      symbol when is_atom(symbol) and symbol != :standard_io ->
         symbol
 
       %ExLisp.Symbol{} = symbol ->
@@ -3146,22 +3146,27 @@ defmodule ExLisp.Package do
   end
 
   defp str_to_symbol(str) do
-    if str == "NIL" do
-      nil
-    else
-      normalized =
-        if String.contains?(str, ".") do
-          String.downcase(str)
-        else
-          str |> String.downcase() |> String.replace("-", "_")
-        end
+    cond do
+      str == "NIL" ->
+        nil
 
-      if str == String.upcase(str) and
-           Regex.match?(~r/^[A-Z0-9+*\/:=<>?!$%&.-]+$/, str) do
-        String.to_atom(normalized)
-      else
-        String.to_atom("|#{str}|")
-      end
+      String.upcase(str) == "STANDARD-IO" ->
+        %ExLisp.Symbol{name: str, id: System.unique_integer([:positive, :monotonic])}
+
+      true ->
+        normalized =
+          if String.contains?(str, ".") do
+            String.downcase(str)
+          else
+            str |> String.downcase() |> String.replace("-", "_")
+          end
+
+        if str == String.upcase(str) and
+             Regex.match?(~r/^[A-Z0-9+*\/:=<>?!$%&.-]+$/, str) do
+          String.to_atom(normalized)
+        else
+          String.to_atom("|#{str}|")
+        end
     end
   end
 end
