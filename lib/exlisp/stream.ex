@@ -1397,13 +1397,11 @@ defmodule ExLisp.Stream do
   def write_string(string, stream \\ nil, opts \\ []) do
     string = unwrap_mv(string)
 
-    unless is_binary(string) do
-      raise ArgumentError, "The value #{inspect(string)} is not of type STRING"
-    end
+    string = normalize_string_output_arg(string)
 
     s = resolve_output_stream(stream)
     opt_list = if is_list(opts), do: opts, else: [opts]
-    parsed_opts = ExLisp.Builtins.parse_lisp_keywords(opt_list)
+    parsed_opts = ExLisp.Builtins.parse_lisp_keywords(opt_list, [:start, :end])
     start_idx = Keyword.get(parsed_opts, :start, 0)
     end_idx = Keyword.get(parsed_opts, :end, nil)
 
@@ -1421,9 +1419,7 @@ defmodule ExLisp.Stream do
   def write_line(string, stream \\ nil, opts \\ []) do
     string = unwrap_mv(string)
 
-    unless is_binary(string) do
-      raise ArgumentError, "The value #{inspect(string)} is not of type STRING"
-    end
+    string = normalize_string_output_arg(string)
 
     s = resolve_output_stream(stream)
     write_string(string, s, opts)
@@ -1490,6 +1486,16 @@ defmodule ExLisp.Stream do
     end)
 
     sequence
+  end
+
+  defp normalize_string_output_arg(string) when is_binary(string), do: string
+
+  defp normalize_string_output_arg(string) do
+    if ExLisp.Builtins.stringp(string) == :t do
+      ExLisp.Builtins.to_string_val(string)
+    else
+      ExLisp.Condition.error(:type_error, datum: string, expected_type: :string)
+    end
   end
 
   def terpri(stream \\ nil) do

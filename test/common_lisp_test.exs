@@ -625,11 +625,11 @@ defmodule CommonLispTest do
                assert ExLisp.eval("(write-char (code-char 65))") == ExLisp.Character.new(65)
              end) == "A"
 
-      assert_raise ArgumentError, fn ->
+      assert_raise RuntimeError, fn ->
         ExLisp.eval("(write-line 123)")
       end
 
-      assert_raise ArgumentError, fn ->
+      assert_raise RuntimeError, fn ->
         ExLisp.eval("(write-string 123)")
       end
     end

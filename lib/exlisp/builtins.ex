@@ -334,15 +334,40 @@ defmodule ExLisp.Builtins do
   end
 
   def complement(pred) do
+    unless function_designator?(pred) do
+      ExLisp.Condition.error(:type_error, datum: pred, expected_type: :function)
+    end
+
     %ExLisp.Closure{
       fun: fn raw_args ->
-        res = invoke_fn(pred, raw_args)
-        if truthy?(res), do: nil, else: :t
+        try do
+          res = invoke_fn(pred, raw_args)
+          if truthy?(res), do: nil, else: :t
+        rescue
+          error in [ArgumentError, FunctionClauseError] ->
+            ExLisp.Condition.error(
+              :program_error,
+              format_control:
+                "Invalid arguments to complemented function: #{Exception.message(error)}"
+            )
+        end
       end,
       name: :complement,
       variadic: true
     }
   end
+
+  def complement do
+    ExLisp.Condition.error(:program_error, "COMPLEMENT requires one function")
+  end
+
+  def complement(_pred, _extra) do
+    ExLisp.Condition.error(:program_error, "COMPLEMENT requires one function")
+  end
+
+  defp function_designator?(value) when is_function(value) or is_atom(value), do: true
+  defp function_designator?(%ExLisp.Closure{}), do: true
+  defp function_designator?(_), do: false
 
   def values(), do: [:_values_, []]
   def values(args) when is_list(args), do: [:_values_, Enum.map(args, &unwrap_mv_primary/1)]
@@ -770,8 +795,14 @@ defmodule ExLisp.Builtins do
 
       :complement ->
         case args do
-          [f] -> complement(f)
-          _ -> raise ArgumentError, "complement requires 1 argument"
+          [f] ->
+            complement(f)
+
+          _ ->
+            ExLisp.Condition.error(
+              :program_error,
+              format_control: "COMPLEMENT requires one argument"
+            )
         end
 
       name
@@ -3213,13 +3244,13 @@ defmodule ExLisp.Builtins do
         butlast(list, n)
 
       [_, n] when is_integer(n) and n < 0 ->
-        raise ArgumentError, "butlast n cannot be negative"
+        ExLisp.Condition.error(:type_error, datum: n, expected_type: [:integer, 0])
 
       [_, n] ->
-        raise ArgumentError, "butlast requires a non-negative integer n, got: #{inspect(n)}"
+        ExLisp.Condition.error(:type_error, datum: n, expected_type: [:integer, 0])
 
       _ ->
-        raise ArgumentError, "butlast requires 1 or 2 arguments"
+        ExLisp.Condition.error(:program_error, "BUTLAST requires one or two arguments")
     end
   end
 
@@ -3228,7 +3259,7 @@ defmodule ExLisp.Builtins do
 
   def butlast(list, n) when is_integer(n) and n >= 0 do
     if not is_list(list) do
-      raise ArgumentError, "butlast requires a list, got: #{inspect(list)}"
+      ExLisp.Condition.error(:type_error, datum: list, expected_type: :list)
     end
 
     cars = collect_cars(list, [])
@@ -3241,11 +3272,11 @@ defmodule ExLisp.Builtins do
   end
 
   def butlast(_list, n) when is_integer(n) and n < 0 do
-    raise ArgumentError, "butlast n cannot be negative"
+    ExLisp.Condition.error(:type_error, datum: n, expected_type: [:integer, 0])
   end
 
   def butlast(_list, n) do
-    raise ArgumentError, "butlast requires a non-negative integer n, got: #{inspect(n)}"
+    ExLisp.Condition.error(:type_error, datum: n, expected_type: [:integer, 0])
   end
 
   defp collect_cars([head | tail], acc) when is_list(tail) do
@@ -9088,11 +9119,22 @@ defmodule ExLisp.Builtins do
 
   def fill_pointer([arr]), do: fill_pointer(arr)
 
-  def fill_pointer({:array, _, tid}) do
+  def fill_pointer({:array, _, tid} = vector) do
     case :ets.lookup(tid, :__meta__) do
-      [{:__meta__, %{fill_pointer: fp}}] when is_integer(fp) -> fp
-      _ -> raise ArgumentError, "Array has no fill pointer"
+      [{:__meta__, %{fill_pointer: fp}}] when is_integer(fp) ->
+        fp
+
+      _ ->
+        ExLisp.Condition.error(
+          :type_error,
+          datum: vector,
+          expected_type: :fill_pointer_vector
+        )
     end
+  end
+
+  def fill_pointer(vector) do
+    ExLisp.Condition.error(:type_error, datum: vector, expected_type: :fill_pointer_vector)
   end
 
   def set_fill_pointer([arr, fp]), do: set_fill_pointer(arr, fp)
@@ -11613,7 +11655,10 @@ defmodule ExLisp.Builtins do
               end
 
             unless norm_k in norm_allowed or norm_k in ["allow_other_keys", "allow-other-keys"] do
-              raise RuntimeError, "Unrecognized keyword argument: #{inspect(k)}"
+              ExLisp.Condition.error(
+                :program_error,
+                format_control: "Unrecognized keyword argument: #{inspect(k)}"
+              )
             end
 
           _ ->
@@ -12969,7 +13014,7 @@ defmodule ExLisp.Builtins do
     case args do
       [str, s | opts] -> ExLisp.Stream.write_string(str, s, opts)
       [str] -> ExLisp.Stream.write_string(str, nil, [])
-      _ -> ""
+      _ -> ExLisp.Condition.error(:program_error, "WRITE-STRING requires a string")
     end
   end
 
@@ -12981,7 +13026,7 @@ defmodule ExLisp.Builtins do
     case args do
       [str, s | opts] -> ExLisp.Stream.write_line(str, s, opts)
       [str] -> ExLisp.Stream.write_line(str, nil, [])
-      _ -> ""
+      _ -> ExLisp.Condition.error(:program_error, "WRITE-LINE requires a string")
     end
   end
 

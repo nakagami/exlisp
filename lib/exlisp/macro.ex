@@ -221,7 +221,12 @@ defmodule ExLisp.Macro do
                      {:id, 1, ["if"]},
                      to_var_ast(curr_args_var),
                      car_ast(curr_args_var),
-                     {:list, 1, [{:id, 1, ["error"]}, {:lit, "Too few arguments"}]}
+                     {:list, 1,
+                      [
+                        {:id, 1, ["error"]},
+                        {:quoted, 1, {:lit, :program_error}},
+                        {:lit, "Too few arguments"}
+                      ]}
                    ]}
 
                 val_binding = {:list, 1, [to_var_ast(elem), val_expr]}
