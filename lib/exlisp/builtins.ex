@@ -367,7 +367,9 @@ defmodule ExLisp.Builtins do
     ExLisp.Condition.error(:program_error, "COMPLEMENT requires one function")
   end
 
+  defp function_designator?(:standard_io), do: false
   defp function_designator?(value) when is_function(value) or is_atom(value), do: true
+  defp function_designator?(%ExLisp.Symbol{}), do: true
   defp function_designator?(%ExLisp.Closure{}), do: true
   defp function_designator?(_), do: false
 
@@ -725,7 +727,7 @@ defmodule ExLisp.Builtins do
       :set ->
         case args do
           [sym, val] -> set_symbol_value(sym, val)
-          _ -> raise ArgumentError, "set requires 2 arguments"
+          _ -> ExLisp.Condition.error(:program_error, "SET requires two arguments")
         end
 
       :symbol_plist ->
@@ -751,8 +753,11 @@ defmodule ExLisp.Builtins do
 
       :remprop ->
         case args do
-          [sym, prop] -> remprop(sym, prop)
-          _ -> raise ArgumentError, "remprop requires 2 arguments"
+          [sym, prop] ->
+            remprop(sym, prop)
+
+          _ ->
+            ExLisp.Condition.error(:program_error, "REMPROP requires two arguments")
         end
 
       name
@@ -3489,6 +3494,7 @@ defmodule ExLisp.Builtins do
   def assoc(args) when is_list(args) do
     case args do
       [item, alist | rest_opts] when is_list(alist) or alist == nil ->
+        alist = ensure_list_arg(alist)
         opts = parse_lisp_keywords(rest_opts, [:test, :test_not, :key])
         alist = ensure_list_arg(alist)
         key_fn = Keyword.get(opts, :key, nil)
@@ -3604,6 +3610,7 @@ defmodule ExLisp.Builtins do
   def rassoc(args) when is_list(args) do
     case args do
       [item, alist | rest_opts] when is_list(alist) or alist == nil ->
+        alist = ensure_list_arg(alist)
         opts = parse_lisp_keywords(rest_opts, [:test, :test_not, :key])
         key_fn = Keyword.get(opts, :key, nil)
 
@@ -3614,7 +3621,7 @@ defmodule ExLisp.Builtins do
             true -> :eql
           end
 
-        Enum.find(alist || [], fn
+        Enum.find(alist, fn
           entry when is_list(entry) and entry != [] ->
             v = alist_val(entry)
             v_val = if key_fn, do: invoke_fn(key_fn, [v]), else: v
@@ -3629,15 +3636,14 @@ defmodule ExLisp.Builtins do
             false
 
           other ->
-            raise ArgumentError, "elements of alist must be cons or nil, got: #{inspect(other)}"
+            ExLisp.Condition.error(:type_error, datum: other, expected_type: :cons)
         end)
 
       [_, other | _] ->
-        raise ArgumentError,
-              "rassoc requires a list or nil as second argument, got: #{inspect(other)}"
+        ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
 
       _ ->
-        raise ArgumentError, "rassoc requires at least 2 arguments"
+        ExLisp.Condition.error(:program_error, "RASSOC requires at least two arguments")
     end
   end
 
@@ -3646,10 +3652,11 @@ defmodule ExLisp.Builtins do
   def rassoc_if(args) when is_list(args) do
     case args do
       [predicate, alist | rest_opts] when is_list(alist) or alist == nil ->
+        alist = ensure_list_arg(alist)
         opts = parse_lisp_keywords(rest_opts, [:key])
         key_fn = Keyword.get(opts, :key, nil)
 
-        Enum.find(alist || [], fn
+        Enum.find(alist, fn
           entry when is_list(entry) and entry != [] ->
             v = alist_val(entry)
             v_val = if key_fn, do: invoke_fn(key_fn, [v]), else: v
@@ -3664,15 +3671,14 @@ defmodule ExLisp.Builtins do
             false
 
           other ->
-            raise ArgumentError, "elements of alist must be cons or nil, got: #{inspect(other)}"
+            ExLisp.Condition.error(:type_error, datum: other, expected_type: :cons)
         end)
 
       [_, other | _] ->
-        raise ArgumentError,
-              "rassoc-if requires a list or nil as second argument, got: #{inspect(other)}"
+        ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
 
       _ ->
-        raise ArgumentError, "rassoc-if requires at least 2 arguments"
+        ExLisp.Condition.error(:program_error, "RASSOC-IF requires at least two arguments")
     end
   end
 
@@ -3681,10 +3687,11 @@ defmodule ExLisp.Builtins do
   def rassoc_if_not(args) when is_list(args) do
     case args do
       [predicate, alist | rest_opts] when is_list(alist) or alist == nil ->
+        alist = ensure_list_arg(alist)
         opts = parse_lisp_keywords(rest_opts, [:key])
         key_fn = Keyword.get(opts, :key, nil)
 
-        Enum.find(alist || [], fn
+        Enum.find(alist, fn
           entry when is_list(entry) and entry != [] ->
             v = alist_val(entry)
             v_val = if key_fn, do: invoke_fn(key_fn, [v]), else: v
@@ -3699,15 +3706,14 @@ defmodule ExLisp.Builtins do
             false
 
           other ->
-            raise ArgumentError, "elements of alist must be cons or nil, got: #{inspect(other)}"
+            ExLisp.Condition.error(:type_error, datum: other, expected_type: :cons)
         end)
 
       [_, other | _] ->
-        raise ArgumentError,
-              "rassoc-if-not requires a list or nil as second argument, got: #{inspect(other)}"
+        ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
 
       _ ->
-        raise ArgumentError, "rassoc-if-not requires at least 2 arguments"
+        ExLisp.Condition.error(:program_error, "RASSOC-IF-NOT requires at least two arguments")
     end
   end
 
@@ -6382,11 +6388,15 @@ defmodule ExLisp.Builtins do
   def every(args) when is_list(args) do
     case args do
       [predicate | sequences] when sequences != [] ->
+        unless function_designator?(predicate) do
+          ExLisp.Condition.error(:type_error, datum: predicate, expected_type: :function)
+        end
+
         seq_lists = Enum.map(sequences, &seq_to_list/1)
         do_every_lists(predicate, seq_lists)
 
       _ ->
-        raise ArgumentError, "every requires at least 2 arguments"
+        ExLisp.Condition.error(:program_error, "EVERY requires at least two arguments")
     end
   end
 
@@ -6411,11 +6421,15 @@ defmodule ExLisp.Builtins do
   def some(args) when is_list(args) do
     case args do
       [predicate | sequences] when sequences != [] ->
+        unless function_designator?(predicate) do
+          ExLisp.Condition.error(:type_error, datum: predicate, expected_type: :function)
+        end
+
         seq_lists = Enum.map(sequences, &seq_to_list/1)
         do_some_lists(predicate, seq_lists)
 
       _ ->
-        raise ArgumentError, "some requires at least 2 arguments"
+        ExLisp.Condition.error(:program_error, "SOME requires at least two arguments")
     end
   end
 
@@ -10620,6 +10634,10 @@ defmodule ExLisp.Builtins do
   def set_symbol_value([sym, val]), do: set_symbol_value(sym, val)
 
   def set_symbol_value(sym, val) do
+    unless symbol_designator?(sym) do
+      ExLisp.Condition.error(:type_error, datum: sym, expected_type: :symbol)
+    end
+
     sym = unwrap_mv_primary(sym)
     val = unwrap_mv_primary(val)
     norm = normalize_sym_prop(sym)
@@ -10769,6 +10787,10 @@ defmodule ExLisp.Builtins do
   end
 
   def remprop(sym, prop) do
+    unless symbol_designator?(sym) do
+      ExLisp.Condition.error(:type_error, datum: sym, expected_type: :symbol)
+    end
+
     sym = unwrap_mv_primary(sym)
     prop = unwrap_mv_primary(prop)
     norm_sym = normalize_sym_prop(sym)
