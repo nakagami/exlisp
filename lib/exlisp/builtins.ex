@@ -1645,9 +1645,20 @@ defmodule ExLisp.Builtins do
 
   def atan(x) when is_number(x), do: :math.atan(x)
   def atan(%ExLisp.Ratio{} = x), do: :math.atan(ExLisp.Ratio.to_float(x))
-  def atan([y, x]), do: atan(unwrap_mv_primary(y), unwrap_mv_primary(x))
-  def atan([y]), do: atan(unwrap_mv_primary(y))
+
+  def atan(other) do
+    ExLisp.Condition.error(:type_error, datum: other, expected_type: :number)
+  end
+
   def atan(y, x) when is_number(y) and is_number(x), do: :math.atan2(y, x)
+
+  def atan(y, x),
+    do:
+      ExLisp.Condition.error(
+        :type_error,
+        datum: if(ExLisp.Type.typep(y, :real), do: x, else: y),
+        expected_type: :real
+      )
 
   def sinh({:complex, real, imag}) do
     real = number_to_float(real)
@@ -3862,15 +3873,15 @@ defmodule ExLisp.Builtins do
   def copy_alist(args) when is_list(args) do
     case args do
       [alist] when is_list(alist) or alist == nil -> do_copy_alist(alist || [])
-      [other] -> raise ArgumentError, "copy-alist requires a proper list, got: #{inspect(other)}"
-      _ -> raise ArgumentError, "copy-alist requires 1 argument"
+      [other] -> ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
+      _ -> ExLisp.Condition.error(:program_error, "COPY-ALIST requires one argument")
     end
   end
 
   def copy_alist(alist) when is_list(alist) or alist == nil, do: do_copy_alist(alist || [])
 
   def copy_alist(other),
-    do: raise(ArgumentError, "copy-alist requires a proper list, got: #{inspect(other)}")
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
 
   defp do_copy_alist([head | tail]) when is_list(tail) do
     [copy_alist_entry(head) | do_copy_alist(tail)]
@@ -3879,7 +3890,7 @@ defmodule ExLisp.Builtins do
   defp do_copy_alist([]), do: []
 
   defp do_copy_alist(other),
-    do: raise(ArgumentError, "copy-alist requires a proper list, got: #{inspect(other)}")
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
 
   defp copy_alist_entry([k, :., v | _]), do: cons(k, [:., v])
   defp copy_alist_entry([k | v]), do: cons(k, v)
@@ -4081,6 +4092,10 @@ defmodule ExLisp.Builtins do
   def adjoin(args) when is_list(args) do
     case args do
       [item, list | rest_opts] when is_list(list) or list == nil ->
+        unless proper_list?(list || []) do
+          ExLisp.Condition.error(:type_error, datum: list, expected_type: :list)
+        end
+
         opts = parse_lisp_keywords(rest_opts, [:key, :test, :test_not])
         key_fn = Keyword.get(opts, :key, nil)
 
@@ -4112,10 +4127,10 @@ defmodule ExLisp.Builtins do
         end
 
       [_, other | _] ->
-        raise ArgumentError, "adjoin requires a proper list, got: #{inspect(other)}"
+        ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
 
       _ ->
-        raise ArgumentError, "adjoin requires at least 2 arguments"
+        ExLisp.Condition.error(:program_error, "ADJOIN requires at least two arguments")
     end
   end
 
@@ -8611,7 +8626,12 @@ defmodule ExLisp.Builtins do
   def svref(_, _), do: nil
 
   def elt([seq, index]), do: elt(seq, index)
-  def elt(_), do: raise(RuntimeError, "Invalid call to elt")
+
+  def elt(args) when is_list(args),
+    do: ExLisp.Condition.error(:program_error, "ELT requires two arguments")
+
+  def elt(_),
+    do: ExLisp.Condition.error(:program_error, "ELT requires two arguments")
 
   def elt({:array, _dims, _tid} = arr, index) when is_integer(index) do
     len = length(arr)
@@ -11108,11 +11128,25 @@ defmodule ExLisp.Builtins do
   # --- Bitwise & math operations ---
 
   def logand(args) when is_list(args) do
+    Enum.each(args, &require_integer!/1)
     Enum.reduce(args, -1, &band/2)
   end
 
   def logand, do: -1
-  def logand(a, b), do: band(a, b)
+
+  def logand(a, b) do
+    require_integer!(a)
+    require_integer!(b)
+    band(a, b)
+  end
+
+  defp require_integer!(value) do
+    if not is_integer(value) do
+      ExLisp.Condition.error(:type_error, datum: value, expected_type: :integer)
+    end
+
+    value
+  end
 
   def logior(args) when is_list(args) do
     Enum.reduce(args, 0, &bor/2)
@@ -11518,24 +11552,72 @@ defmodule ExLisp.Builtins do
   def boole(op, integer1, integer2)
       when is_integer(op) and is_integer(integer1) and is_integer(integer2) do
     case op do
-      0 -> 0
-      1 -> -1
-      2 -> integer1
-      3 -> integer2
-      4 -> bnot(integer1)
-      5 -> bnot(integer2)
-      6 -> band(integer1, integer2)
-      7 -> bor(integer1, integer2)
-      8 -> bxor(integer1, integer2)
-      9 -> bnot(bxor(integer1, integer2))
-      10 -> bnot(band(integer1, integer2))
-      11 -> bnot(bor(integer1, integer2))
-      12 -> band(bnot(integer1), integer2)
-      13 -> band(integer1, bnot(integer2))
-      14 -> bor(bnot(integer1), integer2)
-      15 -> bor(integer1, bnot(integer2))
-      _ -> raise ArgumentError, "Invalid boole operation: #{op}"
+      0 ->
+        0
+
+      1 ->
+        -1
+
+      2 ->
+        integer1
+
+      3 ->
+        integer2
+
+      4 ->
+        bnot(integer1)
+
+      5 ->
+        bnot(integer2)
+
+      6 ->
+        band(integer1, integer2)
+
+      7 ->
+        bor(integer1, integer2)
+
+      8 ->
+        bxor(integer1, integer2)
+
+      9 ->
+        bnot(bxor(integer1, integer2))
+
+      10 ->
+        bnot(band(integer1, integer2))
+
+      11 ->
+        bnot(bor(integer1, integer2))
+
+      12 ->
+        band(bnot(integer1), integer2)
+
+      13 ->
+        band(integer1, bnot(integer2))
+
+      14 ->
+        bor(bnot(integer1), integer2)
+
+      15 ->
+        bor(integer1, bnot(integer2))
+
+      _ ->
+        ExLisp.Condition.error(
+          :type_error,
+          datum: op,
+          expected_type: [:integer, 0, 15]
+        )
     end
+  end
+
+  def boole(op, integer1, integer2) do
+    {datum, expected_type} =
+      cond do
+        not is_integer(op) -> {op, [:integer, 0, 15]}
+        not is_integer(integer1) -> {integer1, :integer}
+        true -> {integer2, :integer}
+      end
+
+    ExLisp.Condition.error(:type_error, datum: datum, expected_type: expected_type)
   end
 
   def logtest(integer1, integer2) when is_integer(integer1) and is_integer(integer2) do
