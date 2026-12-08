@@ -16,6 +16,10 @@ defmodule ExLisp.TypeAndConditionTest do
     assert ExLisp.Condition.normalize_name("SIMPLE-ERROR") == :simple_error
   end
 
+  test "nil is a sequence" do
+    assert ExLisp.Type.typep(nil, :sequence) == true
+  end
+
   describe "Type system and COERCE" do
     test "coerce sequence between list, vector, string, bit-vector" do
       assert ExLisp.eval("(coerce '(1 2 3) 'vector)") |> ExLisp.Builtins.seq_to_list() == [

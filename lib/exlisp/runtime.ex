@@ -57,8 +57,11 @@ defmodule ExLisp.Runtime do
     if is_function(fn_val, length(norm_args)) do
       Kernel.apply(fn_val, norm_args)
     else
-      raise RuntimeError,
-            "Invalid arity for function #{inspect(fn_val)} with #{length(norm_args)} arguments"
+      ExLisp.Condition.error(
+        :program_error,
+        format_control:
+          "Invalid arity for function #{inspect(fn_val)} with #{length(norm_args)} arguments"
+      )
     end
   end
 

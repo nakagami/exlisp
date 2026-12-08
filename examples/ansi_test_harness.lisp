@@ -109,38 +109,25 @@
       (strip-test-keywords (cddr args))
       args))
 
-(defun has-notes-opt (args)
-  (if (and (consp args) (keywordp (car args)) (consp (cdr args)))
-      (if (eq (car args) :notes)
-          t
-          (has-notes-opt (cddr args)))
-      nil))
-
 (defmacro deftest (name &rest rest-args)
-  (let* ((with-notes (has-notes-opt rest-args))
-         (curr (strip-test-keywords rest-args))
+  (let* ((curr (strip-test-keywords rest-args))
          (form (car curr))
          (expected (cdr curr)))
-    (if with-notes
-        `(let* ((_test_name_ ',name))
-           (setq *test-total-count* (+ *test-total-count* 1))
-           (setq *test-skipped-count* (+ *test-skipped-count* 1))
-           (setq *skipped-test-names* (cons ',name *skipped-test-names*)))
-        `(let* ((_test_name_ ',name)
-                (_expected_ ',expected))
-           (setq *test-total-count* (+ *test-total-count* 1))
-           (if (skip-test-p _test_name_)
-               (progn
-                 (setq *test-skipped-count* (+ *test-skipped-count* 1))
-                 (setq *skipped-test-names* (cons _test_name_ *skipped-test-names*)))
-               (let* ((_actual_list_ (handler-case (multiple-value-list ,form) (error (e) (list ':error e))))
-                      (_passed_ (%values-equal _actual_list_ _expected_)))
-                 (if _passed_
-                     (setq *test-passed-count* (+ *test-passed-count* 1))
-                     (progn
-                       (setq *test-failed-count* (+ *test-failed-count* 1))
-                       (setq *failed-test-names* (cons _test_name_ *failed-test-names*))
-                       (format t "[FAIL] ~S: got ~S, expected ~S~%" _test_name_ _actual_list_ _expected_)))))))))
+    `(let* ((_test_name_ ',name)
+            (_expected_ ',expected))
+       (setq *test-total-count* (+ *test-total-count* 1))
+       (if (skip-test-p _test_name_)
+           (progn
+             (setq *test-skipped-count* (+ *test-skipped-count* 1))
+             (setq *skipped-test-names* (cons _test_name_ *skipped-test-names*)))
+           (let* ((_actual_list_ (handler-case (multiple-value-list ,form) (error (e) (list ':error e))))
+                  (_passed_ (%values-equal _actual_list_ _expected_)))
+             (if _passed_
+                 (setq *test-passed-count* (+ *test-passed-count* 1))
+                 (progn
+                   (setq *test-failed-count* (+ *test-failed-count* 1))
+                   (setq *failed-test-names* (cons _test_name_ *failed-test-names*))
+                   (format t "[FAIL] ~S: got ~S, expected ~S~%" _test_name_ _actual_list_ _expected_))))))))
 
 (defmacro assert (test-form &rest rest-args)
   `(unless ,test-form
@@ -291,12 +278,6 @@
             (first args) (second args) (third args) (fourth args)
             (make-list-expr (cddddr args)))
       (cons 'list args)))
-
-(defmacro do-symbols (var-spec &rest body)
-  nil)
-
-(defmacro define-compiler-macro (name lambda-list &body body)
-  nil)
 
 (defparameter *cl-symbol-names* nil)
 

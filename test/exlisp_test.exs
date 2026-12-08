@@ -60,11 +60,11 @@ defmodule ExLispTest do
     end
 
     test "raises error when cons has invalid number of arguments" do
-      assert_raise ArgumentError, ~r/cons requires exactly 2 arguments/, fn ->
+      assert_raise RuntimeError, ~r/cons requires exactly 2 arguments/, fn ->
         ExLisp.eval("(cons 1)")
       end
 
-      assert_raise ArgumentError, ~r/cons requires exactly 2 arguments/, fn ->
+      assert_raise RuntimeError, ~r/cons requires exactly 2 arguments/, fn ->
         ExLisp.eval("(cons 1 [2] [3])")
       end
     end

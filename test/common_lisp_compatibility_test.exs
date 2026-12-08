@@ -457,4 +457,45 @@ defmodule ExLisp.CommonLispCompatibilityTest do
     assert ExLisp.eval("(functionp (pprint-dispatch '(1 2)))") == :t
     assert match?(%ExLisp.PPrint{}, ExLisp.eval("(copy-pprint-dispatch nil)"))
   end
+
+  test "ANSI arity errors signal program-error conditions" do
+    result =
+      ExLisp.eval("""
+      (list
+        (handler-case (hash-table-p)
+          (program-error (condition) t))
+        (handler-case (character #\\a #\\b)
+          (program-error (condition) t))
+        (handler-case (cons 1)
+          (program-error (condition) t)))
+      """)
+
+    assert result == [:t, :t, :t]
+  end
+
+  test "ANSI harness executes tests that carry notes" do
+    ExLisp.eval("""
+    (progn
+      (unless (find-package "REGRESSION-TEST")
+        (make-package "REGRESSION-TEST"
+          :nicknames '("RT" "RTEST")
+          :use '("COMMON-LISP")))
+      (unless (find-package "CL-TEST")
+        (make-package "CL-TEST"
+          :use '("COMMON-LISP" "REGRESSION-TEST" "COMMON-LISP-USER"))))
+    """)
+
+    ExLisp.Package.set_current_package("CL-TEST")
+    ExLisp.load_file(Path.expand("../examples/ansi_test_harness.lisp", __DIR__))
+
+    assert ExLisp.eval("""
+           (progn
+             (reset-test-stats)
+             (deftest compatibility.note-test
+               :notes (:probe-note)
+               (+ 1 2)
+               3)
+             (list *test-passed-count* *test-failed-count* *test-skipped-count*))
+           """) == [1, 0, 0]
+  end
 end

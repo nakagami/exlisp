@@ -254,6 +254,16 @@ defmodule ExLisp.Builtins do
                        :parse_integer,
                        :make_string,
                        :make_string_output_stream,
+                       :make_broadcast_stream,
+                       :make_concatenated_stream,
+                       :make_condition,
+                       :make_package,
+                       :make_hash_table,
+                       :make_pathname,
+                       :make_instance,
+                       :invoke_restart,
+                       :read_sequence,
+                       :adjust_array,
                        :make_array,
                        :vector,
                        :aref,
@@ -273,6 +283,14 @@ defmodule ExLisp.Builtins do
                        :hex_where_is_package,
                        :format,
                        :array_in_bounds_p,
+                       :make_mutex,
+                       :make_thread,
+                       :make_semaphore,
+                       :wait_on_semaphore,
+                       :signal_semaphore,
+                       :run_program,
+                       :sb_posix_setenv,
+                       :asdf_find_system,
                        :quit
                      ])
 
@@ -717,8 +735,14 @@ defmodule ExLisp.Builtins do
 
       :cons ->
         case args do
-          [h, t] -> cons(h, t)
-          _ -> raise ArgumentError, "cons requires exactly 2 arguments"
+          [h, t] ->
+            cons(h, t)
+
+          _ ->
+            ExLisp.Condition.error(
+              :program_error,
+              format_control: "cons requires exactly 2 arguments"
+            )
         end
 
       :constantly ->
@@ -804,11 +828,11 @@ defmodule ExLisp.Builtins do
             function_exported?(__MODULE__, name, arity) ->
               Kernel.apply(__MODULE__, name, args)
 
-            function_exported?(__MODULE__, name, 1) ->
-              Kernel.apply(__MODULE__, name, [args])
-
             true ->
-              raise ArgumentError, "Cannot invoke builtin: #{name} with #{arity} arguments"
+              ExLisp.Condition.error(
+                :program_error,
+                format_control: "Cannot invoke builtin: #{name} with #{arity} arguments"
+              )
           end
         end
     end
@@ -1901,7 +1925,8 @@ defmodule ExLisp.Builtins do
     (eql(r1, r2) == :t and eql(i1, i2) == :t) |> lisp_bool()
   end
 
-  def eql(x, y), do: :erts_debug.same(x, y) |> lisp_bool()
+  def eql(x, y) when is_list(x) and is_list(y), do: eq(x, y)
+  def eql(x, y), do: (:erts_debug.same(x, y) or x === y) |> lisp_bool()
   def eqlt(x, y), do: eql(x, y)
 
   def case_eql(x, y) when is_list(x) and is_list(y), do: equal(x, y)
@@ -2612,19 +2637,33 @@ defmodule ExLisp.Builtins do
 
   def car(cons) do
     case ExLisp.MutableCons.resolve_cell(cons) do
-      [head | _] -> ExLisp.MutableCons.resolve_cell(head)
-      nil -> nil
-      [] -> nil
-      other -> raise(ArgumentError, "car requires a list or nil, got: #{inspect(other)}")
+      [head | _] ->
+        ExLisp.MutableCons.resolve_cell(head)
+
+      nil ->
+        nil
+
+      [] ->
+        nil
+
+      other ->
+        ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
     end
   end
 
   def cdr(cons) do
     case ExLisp.MutableCons.resolve_cell(cons) do
-      [_ | tail] -> ExLisp.MutableCons.resolve_cell(tail)
-      nil -> nil
-      [] -> nil
-      other -> raise(ArgumentError, "cdr requires a list or nil, got: #{inspect(other)}")
+      [_ | tail] ->
+        ExLisp.MutableCons.resolve_cell(tail)
+
+      nil ->
+        nil
+
+      [] ->
+        nil
+
+      other ->
+        ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
     end
   end
 
@@ -4454,7 +4493,7 @@ defmodule ExLisp.Builtins do
         end
 
       true ->
-        []
+        ExLisp.Condition.error(:type_error, datum: seq, expected_type: :sequence)
     end
   end
 
@@ -5508,7 +5547,10 @@ defmodule ExLisp.Builtins do
         do_substitute_elements(newitem, seq, match_fn, opts)
 
       _ ->
-        []
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "SUBSTITUTE-IF requires newitem, predicate, and sequence"
+        )
     end
   end
 
@@ -7220,7 +7262,7 @@ defmodule ExLisp.Builtins do
       is_binary(ch) ->
         case String.to_charlist(ch) do
           [c] -> ExLisp.Character.new(c)
-          _ -> raise ArgumentError, "Cannot coerce #{inspect(ch)} to character"
+          _ -> ExLisp.Condition.error(:type_error, datum: ch, expected_type: :character)
         end
 
       match?(%ExLisp.Symbol{}, ch) ->
@@ -7228,7 +7270,7 @@ defmodule ExLisp.Builtins do
 
         case String.to_charlist(name) do
           [c] -> ExLisp.Character.new(c)
-          _ -> raise ArgumentError, "Cannot coerce #{inspect(ch)} to character"
+          _ -> ExLisp.Condition.error(:type_error, datum: ch, expected_type: :character)
         end
 
       is_atom(ch) ->
@@ -7236,11 +7278,11 @@ defmodule ExLisp.Builtins do
 
         case String.to_charlist(name) do
           [c] -> ExLisp.Character.new(c)
-          _ -> raise ArgumentError, "Cannot coerce #{inspect(ch)} to character"
+          _ -> ExLisp.Condition.error(:type_error, datum: ch, expected_type: :character)
         end
 
       true ->
-        raise ArgumentError, "Cannot coerce #{inspect(ch)} to character"
+        ExLisp.Condition.error(:type_error, datum: ch, expected_type: :character)
     end
   end
 
@@ -8942,7 +8984,10 @@ defmodule ExLisp.Builtins do
 
   def parse_lisp_keywords(args, allowed_keys \\ nil) do
     if rem(length(args), 2) != 0 do
-      raise ArgumentError, "Odd number of keyword arguments: #{inspect(args)}"
+      ExLisp.Condition.error(
+        :program_error,
+        format_control: "Odd number of keyword arguments: #{inspect(args)}"
+      )
     end
 
     pairs =
@@ -8959,7 +9004,10 @@ defmodule ExLisp.Builtins do
               |> String.to_atom()
 
             true ->
-              raise ArgumentError, "Keyword argument name must be a symbol: #{inspect(k)}"
+              ExLisp.Condition.error(
+                :program_error,
+                format_control: "Keyword argument name must be a symbol: #{inspect(k)}"
+              )
           end
 
         {key_atom, v}
@@ -8977,7 +9025,10 @@ defmodule ExLisp.Builtins do
 
         for {k, _v} <- pairs do
           unless MapSet.member?(allowed_set, k) do
-            raise ArgumentError, "Unrecognized keyword argument: #{inspect(k)}"
+            ExLisp.Condition.error(
+              :program_error,
+              format_control: "Unrecognized keyword argument: #{inspect(k)}"
+            )
           end
         end
       end
@@ -11299,6 +11350,9 @@ defmodule ExLisp.Builtins do
     :with_slots,
     :with_hash_table_iterator,
     :with_package_iterator,
+    :do_symbols,
+    :do_external_symbols,
+    :do_all_symbols,
     :with_compilation_unit,
     :with_condition_restarts,
     :with_open_stream,

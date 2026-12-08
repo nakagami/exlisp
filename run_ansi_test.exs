@@ -624,7 +624,11 @@ Enum.each(aux_files, fn f ->
     try do
       ExLisp.load_file(f)
     rescue
-      _ -> :ok
+      error ->
+        IO.puts(
+          :stderr,
+          "Warning: could not load ANSI auxiliary file #{f}: #{Exception.message(error)}"
+        )
     end
   end
 end)
@@ -885,7 +889,7 @@ sandbox_dir =
     ansi_test_dir,
     "_build",
     "exlisp-ansi",
-    "shard-#{shard_index}"
+    "shard-#{shard_index}-#{System.pid()}"
   ])
 
 File.rm_rf!(sandbox_dir)
