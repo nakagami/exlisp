@@ -4315,12 +4315,8 @@ defmodule ExLisp.Builtins do
         do_mapcar_n(list_arrays, fn_val, [])
 
       _ ->
-        raise ArgumentError, "mapcar requires a function and at least one list"
+        ExLisp.Condition.error(:program_error, "MAPCAR requires function and a list")
     end
-  end
-
-  def mapcar(fn_val, list) when is_list(list) or list == nil do
-    do_mapcar1(list || [], fn_val, [])
   end
 
   def mapcar(fn_val, other) do
@@ -4361,13 +4357,8 @@ defmodule ExLisp.Builtins do
         hd(lists)
 
       _ ->
-        raise ArgumentError, "mapc requires a function and at least one list"
+        ExLisp.Condition.error(:program_error, "MAPC requires function and a list")
     end
-  end
-
-  def mapc(fn_val, list) when is_list(list) or list == nil do
-    do_mapc1(list || [], fn_val)
-    list
   end
 
   def mapc(fn_val, other) do
@@ -4406,7 +4397,7 @@ defmodule ExLisp.Builtins do
         append(res_lists)
 
       _ ->
-        raise ArgumentError, "mapcan requires a function and at least one list"
+        ExLisp.Condition.error(:program_error, "MAPCAN requires function and a list")
     end
   end
 
@@ -5547,51 +5538,51 @@ defmodule ExLisp.Builtins do
 
   def subseq(args) when is_list(args) do
     case args do
-      [seq, start_idx | rest] ->
-        list = seq_to_list(seq)
-        len = Kernel.length(list)
+      [seq, start_idx] ->
+        do_subseq(seq, start_idx, nil)
 
-        end_opt =
-          case rest do
-            [e | _] -> e
-            _ -> nil
-          end
-
-        end_idx = if is_integer(end_opt), do: end_opt, else: len
-        check_start_end!(start_idx, end_opt, len)
-
-        sub_items = Enum.slice(list, start_idx, max(0, end_idx - start_idx))
-
-        cond do
-          is_binary(seq) ->
-            list_to_string_compat(sub_items)
-
-          is_list(seq) ->
-            sub_items
-
-          match?({:array, [_], _}, seq) ->
-            {:array, [_], tid} = seq
-
-            elem_type =
-              case :ets.lookup(tid, :__meta__) do
-                [{:__meta__, meta}] -> Map.get(meta, :element_type, :t)
-                _ -> :t
-              end
-
-            make_array([
-              Kernel.length(sub_items),
-              :initial_contents,
-              sub_items,
-              :element_type,
-              elem_type
-            ])
-
-          true ->
-            sub_items
-        end
+      [seq, start_idx, end_idx] ->
+        do_subseq(seq, start_idx, end_idx)
 
       _ ->
-        raise ArgumentError, "subseq requires sequence and start index"
+        ExLisp.Condition.error(:program_error, "SUBSEQ requires sequence and bounding indexes")
+    end
+  end
+
+  defp do_subseq(seq, start_idx, end_opt) do
+    list = seq_to_list(seq)
+    len = Kernel.length(list)
+    end_idx = if is_integer(end_opt), do: end_opt, else: len
+    check_start_end!(start_idx, end_opt, len)
+
+    sub_items = Enum.slice(list, start_idx, max(0, end_idx - start_idx))
+
+    cond do
+      is_binary(seq) ->
+        list_to_string_compat(sub_items)
+
+      is_list(seq) ->
+        sub_items
+
+      match?({:array, [_], _}, seq) ->
+        {:array, [_], tid} = seq
+
+        elem_type =
+          case :ets.lookup(tid, :__meta__) do
+            [{:__meta__, meta}] -> Map.get(meta, :element_type, :t)
+            _ -> :t
+          end
+
+        make_array([
+          Kernel.length(sub_items),
+          :initial_contents,
+          sub_items,
+          :element_type,
+          elem_type
+        ])
+
+      true ->
+        sub_items
     end
   end
 
@@ -6958,6 +6949,7 @@ defmodule ExLisp.Builtins do
   def sublis(args) when is_list(args) do
     case args do
       [alist, tree | rest_opts] ->
+        alist = ensure_list_arg(alist)
         opts = parse_lisp_keywords(rest_opts, [:key, :test, :test_not])
         key_fn = Keyword.get(opts, :key, nil)
 
@@ -6971,7 +6963,7 @@ defmodule ExLisp.Builtins do
         sublis_tree(tree, alist, test_fn, key_fn)
 
       _ ->
-        raise ArgumentError, "sublis requires at least 2 arguments"
+        ExLisp.Condition.error(:program_error, "SUBLIS requires alist and tree")
     end
   end
 
