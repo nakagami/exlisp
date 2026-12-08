@@ -11152,22 +11152,39 @@ defmodule ExLisp.Builtins do
   end
 
   def logior(args) when is_list(args) do
+    Enum.each(args, &require_integer!/1)
     Enum.reduce(args, 0, &bor/2)
   end
 
   def logior, do: 0
-  def logior(a, b), do: bor(a, b)
+
+  def logior(a, b) do
+    require_integer!(a)
+    require_integer!(b)
+    bor(a, b)
+  end
 
   def logxor(args) when is_list(args) do
+    Enum.each(args, &require_integer!/1)
     Enum.reduce(args, 0, &bxor/2)
   end
 
   def logxor, do: 0
-  def logxor(a, b), do: bxor(a, b)
+
+  def logxor(a, b) do
+    require_integer!(a)
+    require_integer!(b)
+    bxor(a, b)
+  end
 
   def lognot(n) when is_integer(n), do: bnot(n)
 
+  def lognot(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :integer)
+
   def logeqv(args) when is_list(args) do
+    Enum.each(args, &require_integer!/1)
+
     case args do
       [] -> -1
       [single] -> single
@@ -11176,14 +11193,19 @@ defmodule ExLisp.Builtins do
   end
 
   def logeqv, do: -1
-  def logeqv(a, b), do: bnot(bxor(a, b))
 
-  def lognand(a, b) when is_integer(a) and is_integer(b), do: bnot(band(a, b))
-  def lognor(a, b) when is_integer(a) and is_integer(b), do: bnot(bor(a, b))
-  def logandc1(a, b) when is_integer(a) and is_integer(b), do: band(bnot(a), b)
-  def logandc2(a, b) when is_integer(a) and is_integer(b), do: band(a, bnot(b))
-  def logorc1(a, b) when is_integer(a) and is_integer(b), do: bor(bnot(a), b)
-  def logorc2(a, b) when is_integer(a) and is_integer(b), do: bor(a, bnot(b))
+  def logeqv(a, b) do
+    require_integer!(a)
+    require_integer!(b)
+    bnot(bxor(a, b))
+  end
+
+  def lognand(a, b), do: bnot(band(require_integer!(a), require_integer!(b)))
+  def lognor(a, b), do: bnot(bor(require_integer!(a), require_integer!(b)))
+  def logandc1(a, b), do: band(bnot(require_integer!(a)), require_integer!(b))
+  def logandc2(a, b), do: band(require_integer!(a), bnot(require_integer!(b)))
+  def logorc1(a, b), do: bor(bnot(require_integer!(a)), require_integer!(b))
+  def logorc2(a, b), do: bor(require_integer!(a), bnot(require_integer!(b)))
 
   def ash(n, count) when is_integer(n) and is_integer(count) do
     if count >= 0 do
@@ -11193,8 +11215,32 @@ defmodule ExLisp.Builtins do
     end
   end
 
+  def ash(n, count) do
+    ExLisp.Condition.error(
+      :type_error,
+      datum: if(is_integer(n), do: count, else: n),
+      expected_type: :integer
+    )
+  end
+
   def logbitp(index, n) when is_integer(index) and is_integer(n) do
+    if index < 0 do
+      ExLisp.Condition.error(
+        :type_error,
+        datum: index,
+        expected_type: [:integer, 0]
+      )
+    end
+
     if band(bsr(n, index), 1) == 1, do: :t, else: nil
+  end
+
+  def logbitp(index, n) do
+    if is_integer(index) do
+      ExLisp.Condition.error(:type_error, datum: n, expected_type: :integer)
+    else
+      ExLisp.Condition.error(:type_error, datum: index, expected_type: [:integer, 0])
+    end
   end
 
   def logcount(0), do: 0
@@ -11208,6 +11254,9 @@ defmodule ExLisp.Builtins do
   def logcount(n) when is_integer(n) and n < 0 do
     logcount(bnot(n))
   end
+
+  def logcount(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :integer)
 
   defp count_byte_bits(<<>>, acc), do: acc
 
