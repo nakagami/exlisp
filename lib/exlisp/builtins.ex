@@ -7839,7 +7839,8 @@ defmodule ExLisp.Builtins do
               String.to_charlist(val)
 
             match?({:array, _, _}, val) ->
-              for i <- 0..(length(val) - 1), do: aref(val, i)
+              val_len = length(val)
+              if val_len == 0, do: [], else: for(i <- 0..(val_len - 1), do: aref(val, i))
 
             true ->
               []
@@ -7868,7 +7869,8 @@ defmodule ExLisp.Builtins do
               String.to_charlist(val)
 
             match?({:array, _, _}, val) ->
-              for i <- 0..(length(val) - 1), do: aref(val, i)
+              val_len = length(val)
+              if val_len == 0, do: [], else: for(i <- 0..(val_len - 1), do: aref(val, i))
 
             true ->
               []
