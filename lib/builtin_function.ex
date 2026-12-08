@@ -2343,6 +2343,8 @@ defmodule BuiltinFunction do
              :cerror,
              :signal,
              :make_condition,
+             :constantly,
+             :cerror,
              :find_restart,
              :compute_restarts,
              :invoke_restart,

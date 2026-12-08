@@ -63,7 +63,9 @@ defmodule ExLisp.Stream do
   def open_stream_p(pid) when is_pid(pid), do: ExLisp.Builtins.lisp_bool(Process.alive?(pid))
   def open_stream_p(:standard_io), do: :t
   def open_stream_p([s]), do: open_stream_p(s)
-  def open_stream_p(_), do: nil
+
+  def open_stream_p(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :stream)
 
   def input_stream_p(%__MODULE__{type: :synonym, extra: %{symbol: sym}}) do
     target = resolve_synonym(sym)
@@ -71,11 +73,14 @@ defmodule ExLisp.Stream do
   end
 
   def input_stream_p(%__MODULE__{mode: mode, open: true}) when mode in [:input, :io], do: :t
+  def input_stream_p(%__MODULE__{}), do: nil
 
   def input_stream_p(pid) when is_pid(pid), do: :t
   def input_stream_p(:standard_io), do: :t
   def input_stream_p([s]), do: input_stream_p(s)
-  def input_stream_p(_), do: nil
+
+  def input_stream_p(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :stream)
 
   def output_stream_p(%__MODULE__{type: :synonym, extra: %{symbol: sym}}) do
     target = resolve_synonym(sym)
@@ -83,16 +88,22 @@ defmodule ExLisp.Stream do
   end
 
   def output_stream_p(%__MODULE__{mode: mode, open: true}) when mode in [:output, :io], do: :t
+  def output_stream_p(%__MODULE__{}), do: nil
 
   def output_stream_p(pid) when is_pid(pid), do: :t
   def output_stream_p(:standard_io), do: :t
   def output_stream_p([s]), do: output_stream_p(s)
-  def output_stream_p(_), do: nil
+
+  def output_stream_p(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :stream)
 
   def interactive_stream_p(%__MODULE__{type: :standard}), do: :t
+  def interactive_stream_p(%__MODULE__{}), do: nil
   def interactive_stream_p(:standard_io), do: :t
   def interactive_stream_p([s]), do: interactive_stream_p(s)
-  def interactive_stream_p(_), do: nil
+
+  def interactive_stream_p(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :stream)
 
   def stream_element_type(%__MODULE__{type: type, extra: %{input: input}})
       when type in [:two_way, :echo],
@@ -112,8 +123,11 @@ defmodule ExLisp.Stream do
   end
 
   def stream_element_type(%__MODULE__{element_type: etype}), do: etype
+  def stream_element_type(:standard_io), do: :character
   def stream_element_type([s]), do: stream_element_type(s)
-  def stream_element_type(_), do: :character
+
+  def stream_element_type(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :stream)
 
   # --- Closing Streams ---
 
@@ -261,6 +275,10 @@ defmodule ExLisp.Stream do
   def make_broadcast_stream(streams \\ [])
 
   def make_broadcast_stream(streams) when is_list(streams) do
+    unless Enum.all?(streams, &(output_stream_p(&1) == :t)) do
+      ExLisp.Condition.error(:type_error, datum: streams, expected_type: :output_stream)
+    end
+
     %__MODULE__{
       id: System.unique_integer([:positive, :monotonic]),
       type: :broadcast,
@@ -348,6 +366,14 @@ defmodule ExLisp.Stream do
   def two_way_stream_output_stream(_), do: nil
 
   def make_echo_stream(input_stream, output_stream) do
+    unless input_stream_p(input_stream) == :t do
+      ExLisp.Condition.error(:type_error, datum: input_stream, expected_type: :input_stream)
+    end
+
+    unless output_stream_p(output_stream) == :t do
+      ExLisp.Condition.error(:type_error, datum: output_stream, expected_type: :output_stream)
+    end
+
     %__MODULE__{
       id: System.unique_integer([:positive, :monotonic]),
       type: :echo,
@@ -368,12 +394,27 @@ defmodule ExLisp.Stream do
   def echo_stream_output_stream(_), do: nil
 
   def make_synonym_stream(symbol) do
+    valid_symbol? =
+      (is_atom(symbol) and symbol != :standard_io) or match?(%ExLisp.Symbol{}, symbol) or
+        match?({:__keyword__, _}, symbol)
+
+    unless valid_symbol? do
+      ExLisp.Condition.error(:type_error, datum: symbol, expected_type: :symbol)
+    end
+
     sym_atom =
       cond do
-        is_atom(symbol) -> LispBeam.extract_symbol_name(symbol)
-        is_binary(symbol) -> String.to_atom(symbol)
-        match?(%ExLisp.Symbol{}, symbol) -> String.to_atom(symbol.name)
-        true -> :":*standard-input*:"
+        is_atom(symbol) ->
+          LispBeam.extract_symbol_name(symbol)
+
+        match?(%ExLisp.Symbol{}, symbol) ->
+          String.to_atom(symbol.name)
+
+        match?({:__keyword__, _}, symbol) ->
+          symbol |> elem(1) |> LispBeam.extract_symbol_name()
+
+        true ->
+          :":*standard-input*:"
       end
 
     %__MODULE__{
@@ -414,7 +455,14 @@ defmodule ExLisp.Stream do
       ])
 
     direction = Keyword.get(parsed_opts, :direction, :input)
-    element_type = Keyword.get(parsed_opts, :element_type, :character)
+
+    element_type =
+      case Keyword.get(parsed_opts, :element_type, :character) do
+        :default -> :character
+        {:__keyword__, :default} -> :character
+        value -> value
+      end
+
     external_format = Keyword.get(parsed_opts, :external_format, :default)
 
     if_exists =
@@ -1630,7 +1678,13 @@ defmodule ExLisp.Stream do
   defp resolve_input_stream(%__MODULE__{type: :synonym, extra: %{symbol: sym}}),
     do: resolve_synonym(sym)
 
-  defp resolve_input_stream(stream), do: stream
+  defp resolve_input_stream(stream) do
+    if input_stream_p(stream) == :t do
+      stream
+    else
+      ExLisp.Condition.error(:type_error, datum: stream, expected_type: :input_stream)
+    end
+  end
 
   defp resolve_output_stream(nil), do: resolve_synonym(:":*standard-output*:")
 
@@ -1644,7 +1698,13 @@ defmodule ExLisp.Stream do
        when type in [:two_way, :echo],
        do: resolve_output_stream(output)
 
-  defp resolve_output_stream(stream), do: stream
+  defp resolve_output_stream(stream) do
+    if output_stream_p(stream) == :t do
+      stream
+    else
+      ExLisp.Condition.error(:type_error, datum: stream, expected_type: :output_stream)
+    end
+  end
 
   defp resolve_stream(nil),
     do: Process.get(:exlisp_standard_input_stream) || resolve_synonym(:":*standard-input*:")

@@ -264,6 +264,19 @@ defmodule ExLisp.Builtins do
                        :import,
                        :unintern,
                        :readtable_case,
+                       :constantly,
+                       :cerror,
+                       :make_echo_stream,
+                       :make_synonym_stream,
+                       :open_stream_p,
+                       :input_stream_p,
+                       :output_stream_p,
+                       :interactive_stream_p,
+                       :stream_element_type,
+                       :finish_output,
+                       :force_output,
+                       :clear_output,
+                       :clear_input,
                        :provide,
                        :require,
                        :read,
@@ -341,6 +354,13 @@ defmodule ExLisp.Builtins do
 
   def identity(x), do: x
 
+  def constantly(args) when is_list(args) do
+    case args do
+      [val] -> constantly(val)
+      _ -> ExLisp.Condition.error(:program_error, "CONSTANTLY requires one argument")
+    end
+  end
+
   def constantly(val) do
     %ExLisp.Closure{
       fun: fn _raw_args -> val end,
@@ -348,6 +368,11 @@ defmodule ExLisp.Builtins do
       variadic: true
     }
   end
+
+  def constantly, do: ExLisp.Condition.error(:program_error, "CONSTANTLY requires one argument")
+
+  def constantly(_, _),
+    do: ExLisp.Condition.error(:program_error, "CONSTANTLY requires one argument")
 
   def complement(pred) do
     unless function_designator?(pred) do
@@ -921,8 +946,11 @@ defmodule ExLisp.Builtins do
 
       :apply ->
         case args do
-          [fn_val | rest] -> apply(fn_val, rest)
-          _ -> raise ArgumentError, "apply requires at least 2 arguments"
+          [fn_val | rest] when rest != [] ->
+            apply(fn_val, rest)
+
+          _ ->
+            ExLisp.Condition.error(:program_error, "APPLY requires at least two arguments")
         end
 
       :funcall ->
@@ -1069,7 +1097,7 @@ defmodule ExLisp.Builtins do
     do: Enum.reduce(args, 0, fn elem, acc -> add_two(acc, elem) end)
 
   def sub(a, b), do: sub_two(a, b)
-  def sub([]), do: raise(ArgumentError, "sub requires at least 1 argument")
+  def sub([]), do: ExLisp.Condition.error(:program_error, "- requires at least 1 argument")
   def sub([x]), do: negate_num(x)
   def sub([a, b]), do: sub_two(a, b)
 
@@ -2035,7 +2063,7 @@ defmodule ExLisp.Builtins do
   # --- Numeric comparisons ---
 
   def num_eq(a, b), do: num_eq_two(a, b)
-  def num_eq([]), do: :t
+  def num_eq([]), do: ExLisp.Condition.error(:program_error, "= requires at least 1 argument")
   def num_eq([_]), do: :t
   def num_eq([a, b]), do: num_eq_two(a, b)
 
@@ -2047,7 +2075,7 @@ defmodule ExLisp.Builtins do
   end
 
   def num_neq(a, b), do: num_neq_two(a, b)
-  def num_neq([]), do: :t
+  def num_neq([]), do: ExLisp.Condition.error(:program_error, "/= requires at least 1 argument")
   def num_neq([_]), do: :t
   def num_neq([a, b]), do: num_neq_two(a, b)
 
@@ -2063,7 +2091,7 @@ defmodule ExLisp.Builtins do
   end
 
   def num_lt(a, b), do: num_lt_two(a, b)
-  def num_lt([]), do: :t
+  def num_lt([]), do: ExLisp.Condition.error(:program_error, "< requires at least 1 argument")
   def num_lt([_]), do: :t
   def num_lt([a, b]), do: num_lt_two(a, b)
 
@@ -2075,7 +2103,7 @@ defmodule ExLisp.Builtins do
   end
 
   def num_lte(a, b), do: num_lte_two(a, b)
-  def num_lte([]), do: :t
+  def num_lte([]), do: ExLisp.Condition.error(:program_error, "<= requires at least 1 argument")
   def num_lte([_]), do: :t
   def num_lte([a, b]), do: num_lte_two(a, b)
 
@@ -2087,7 +2115,7 @@ defmodule ExLisp.Builtins do
   end
 
   def num_gt(a, b), do: num_gt_two(a, b)
-  def num_gt([]), do: :t
+  def num_gt([]), do: ExLisp.Condition.error(:program_error, "> requires at least 1 argument")
   def num_gt([_]), do: :t
   def num_gt([a, b]), do: num_gt_two(a, b)
 
@@ -2099,7 +2127,7 @@ defmodule ExLisp.Builtins do
   end
 
   def num_gte(a, b), do: num_gte_two(a, b)
-  def num_gte([]), do: :t
+  def num_gte([]), do: ExLisp.Condition.error(:program_error, ">= requires at least 1 argument")
   def num_gte([_]), do: :t
   def num_gte([a, b]), do: num_gte_two(a, b)
 
@@ -9178,7 +9206,7 @@ defmodule ExLisp.Builtins do
     )
   end
 
-  def vector_pop({:array, [_], tid}) do
+  def vector_pop({:array, [_], tid} = vector) do
     case :ets.lookup(tid, :__meta__) do
       [{:__meta__, %{fill_pointer: fp} = meta}] when is_integer(fp) and fp > 0 ->
         new_fp = fp - 1
@@ -9193,9 +9221,12 @@ defmodule ExLisp.Builtins do
         val
 
       _ ->
-        nil
+        ExLisp.Condition.error(:type_error, datum: vector, expected_type: :fill_pointer_vector)
     end
   end
+
+  def vector_pop(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :fill_pointer_vector)
 
   def adjust_array([{:array, _old_dims, tid} = arr, new_dims | rest_opts]) do
     opts =
@@ -10765,7 +10796,7 @@ defmodule ExLisp.Builtins do
   def cerror(args) when is_list(args) do
     case args do
       [continue_control, datum | rest] -> ExLisp.Condition.cerror(continue_control, datum, rest)
-      _ -> raise ArgumentError, "cerror requires at least 2 arguments"
+      _ -> ExLisp.Condition.error(:program_error, "CERROR requires at least two arguments")
     end
   end
 
@@ -11603,8 +11634,7 @@ defmodule ExLisp.Builtins do
     case args do
       [size | rest] ->
         unless is_integer(size) and size >= 0 do
-          raise ArgumentError,
-                "make-string requires non-negative integer size, got: #{inspect(size)}"
+          ExLisp.Condition.error(:type_error, datum: size, expected_type: [:integer, 0])
         end
 
         opts = parse_lisp_keywords(rest, [:initial_element, :element_type])
@@ -11626,7 +11656,7 @@ defmodule ExLisp.Builtins do
         String.duplicate(<<initial_element::utf8>>, size)
 
       _ ->
-        raise ArgumentError, "make-string requires at least 1 argument"
+        ExLisp.Condition.error(:program_error, "MAKE-STRING requires at least one argument")
     end
   end
 
@@ -13373,19 +13403,49 @@ defmodule ExLisp.Builtins do
   def streamp(args) when is_list(args), do: ExLisp.Stream.streamp(args)
   def streamp(s), do: ExLisp.Stream.streamp(s)
 
-  def open_stream_p(args) when is_list(args), do: ExLisp.Stream.open_stream_p(args)
+  def open_stream_p(args) when is_list(args) do
+    case args do
+      [stream] -> ExLisp.Stream.open_stream_p(stream)
+      _ -> ExLisp.Condition.error(:program_error, "OPEN-STREAM-P requires one argument")
+    end
+  end
+
   def open_stream_p(s), do: ExLisp.Stream.open_stream_p(s)
 
-  def input_stream_p(args) when is_list(args), do: ExLisp.Stream.input_stream_p(args)
+  def input_stream_p(args) when is_list(args) do
+    case args do
+      [stream] -> ExLisp.Stream.input_stream_p(stream)
+      _ -> ExLisp.Condition.error(:program_error, "INPUT-STREAM-P requires one argument")
+    end
+  end
+
   def input_stream_p(s), do: ExLisp.Stream.input_stream_p(s)
 
-  def output_stream_p(args) when is_list(args), do: ExLisp.Stream.output_stream_p(args)
+  def output_stream_p(args) when is_list(args) do
+    case args do
+      [stream] -> ExLisp.Stream.output_stream_p(stream)
+      _ -> ExLisp.Condition.error(:program_error, "OUTPUT-STREAM-P requires one argument")
+    end
+  end
+
   def output_stream_p(s), do: ExLisp.Stream.output_stream_p(s)
 
-  def interactive_stream_p(args) when is_list(args), do: ExLisp.Stream.interactive_stream_p(args)
+  def interactive_stream_p(args) when is_list(args) do
+    case args do
+      [stream] -> ExLisp.Stream.interactive_stream_p(stream)
+      _ -> ExLisp.Condition.error(:program_error, "INTERACTIVE-STREAM-P requires one argument")
+    end
+  end
+
   def interactive_stream_p(s), do: ExLisp.Stream.interactive_stream_p(s)
 
-  def stream_element_type(args) when is_list(args), do: ExLisp.Stream.stream_element_type(args)
+  def stream_element_type(args) when is_list(args) do
+    case args do
+      [stream] -> ExLisp.Stream.stream_element_type(stream)
+      _ -> ExLisp.Condition.error(:program_error, "STREAM-ELEMENT-TYPE requires one argument")
+    end
+  end
+
   def stream_element_type(s), do: ExLisp.Stream.stream_element_type(s)
 
   def open(args) when is_list(args) do
@@ -13466,8 +13526,8 @@ defmodule ExLisp.Builtins do
 
   def make_echo_stream(args) when is_list(args) do
     case args do
-      [in_s, out_s | _] -> ExLisp.Stream.make_echo_stream(in_s, out_s)
-      _ -> raise ArgumentError, "make-echo-stream requires 2 arguments"
+      [in_s, out_s] -> ExLisp.Stream.make_echo_stream(in_s, out_s)
+      _ -> ExLisp.Condition.error(:program_error, "MAKE-ECHO-STREAM requires two arguments")
     end
   end
 
@@ -13485,8 +13545,8 @@ defmodule ExLisp.Builtins do
 
   def make_synonym_stream(args) when is_list(args) do
     case args do
-      [sym | _] -> ExLisp.Stream.make_synonym_stream(sym)
-      _ -> raise ArgumentError, "make-synonym-stream requires 1 symbol argument"
+      [sym] -> ExLisp.Stream.make_synonym_stream(sym)
+      _ -> ExLisp.Condition.error(:program_error, "MAKE-SYNONYM-STREAM requires one argument")
     end
   end
 
@@ -13648,17 +13708,29 @@ defmodule ExLisp.Builtins do
 
   def finish_output, do: ExLisp.Stream.finish_output(nil)
   def finish_output([]), do: ExLisp.Stream.finish_output(nil)
-  def finish_output([s | _]), do: ExLisp.Stream.finish_output(s)
+  def finish_output([s]), do: ExLisp.Stream.finish_output(s)
+
+  def finish_output(args) when is_list(args),
+    do: ExLisp.Condition.error(:program_error, "FINISH-OUTPUT accepts at most one argument")
+
   def finish_output(s), do: ExLisp.Stream.finish_output(s)
 
   def force_output, do: ExLisp.Stream.force_output(nil)
   def force_output([]), do: ExLisp.Stream.force_output(nil)
-  def force_output([s | _]), do: ExLisp.Stream.force_output(s)
+  def force_output([s]), do: ExLisp.Stream.force_output(s)
+
+  def force_output(args) when is_list(args),
+    do: ExLisp.Condition.error(:program_error, "FORCE-OUTPUT accepts at most one argument")
+
   def force_output(s), do: ExLisp.Stream.force_output(s)
 
   def clear_output, do: ExLisp.Stream.clear_output(nil)
   def clear_output([]), do: ExLisp.Stream.clear_output(nil)
-  def clear_output([s | _]), do: ExLisp.Stream.clear_output(s)
+  def clear_output([s]), do: ExLisp.Stream.clear_output(s)
+
+  def clear_output(args) when is_list(args),
+    do: ExLisp.Condition.error(:program_error, "CLEAR-OUTPUT accepts at most one argument")
+
   def clear_output(s), do: ExLisp.Stream.clear_output(s)
 
   def listen, do: ExLisp.Stream.listen(nil)
@@ -13668,7 +13740,11 @@ defmodule ExLisp.Builtins do
 
   def clear_input, do: ExLisp.Stream.clear_input(nil)
   def clear_input([]), do: ExLisp.Stream.clear_input(nil)
-  def clear_input([s | _]), do: ExLisp.Stream.clear_input(s)
+  def clear_input([s]), do: ExLisp.Stream.clear_input(s)
+
+  def clear_input(args) when is_list(args),
+    do: ExLisp.Condition.error(:program_error, "CLEAR-INPUT accepts at most one argument")
+
   def clear_input(s), do: ExLisp.Stream.clear_input(s)
 
   def file_position(args) when is_list(args) do
@@ -14488,7 +14564,13 @@ defmodule ExLisp.Builtins do
     end
   end
 
+  def hash_table_size(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :hash_table)
+
   def hash_table_test({:hash_table, test, _}), do: normalize_hash_test(test)
+
+  def hash_table_test(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :hash_table)
 
   def hash_table_iterator({:hash_table, _, tid}) do
     entries = local_hash_entries(tid)
