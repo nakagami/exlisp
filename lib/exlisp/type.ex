@@ -393,11 +393,29 @@ defmodule ExLisp.Type do
     is_binary(val) or
       (match?({:array, [_], _}, val) and
          case type do
-           t when t in [:string, :base_string] ->
+           :string ->
              ExLisp.Builtins.stringp(val) == :t
 
-           t when t in [:simple_string, :simple_base_string] ->
+           :simple_string ->
              ExLisp.Builtins.simple_string_p(val) == :t
+
+           type when type in [:base_string, :simple_base_string] ->
+             {:array, _, tid} = val
+
+             case :ets.lookup(tid, :__meta__) do
+               [{:__meta__, %{element_type: etype} = meta}] ->
+                 norm = normalize_type_name(etype)
+                 is_base = norm in [:character, :base_char, :standard_char, :extended_char]
+
+                 is_base and
+                   (type != :simple_base_string or
+                      (not Map.get(meta, :adjustable, false) and
+                         is_nil(Map.get(meta, :fill_pointer)) and
+                         is_nil(Map.get(meta, :displaced_to))))
+
+               _ ->
+                 false
+             end
          end)
   end
 
@@ -1217,6 +1235,16 @@ defmodule ExLisp.Type do
       is_list(t1_norm) and hd(t1_norm) in [:array, :simple_array] and
           t2_norm in [:array] ->
         true
+
+      is_list(t1_norm) and hd(t1_norm) == :array and
+          t2_norm == :string ->
+        case t1_norm do
+          [:array, type, dims | _] when type in [nil, :null, [:not, :t]] ->
+            dims_match?(dims, 1)
+
+          _ ->
+            false
+        end
 
       is_list(t1_norm) and hd(t1_norm) == :simple_array and
           t2_norm in [:simple_string, :string] ->
