@@ -314,24 +314,24 @@ defmodule ExLisp.Evaluator do
             ExLisp.Condition.error(:program_error, "/ requires at least 1 argument")
         end
 
-      op when op in [:"1+", :"_cl_1+_", :"1+"] and not is_map_key(env, {:fun, op}) ->
+      op when op in [:"1+", :"1+", :_cl_1plus_] and not is_map_key(env, {:fun, op}) ->
         case args do
           [a_node] ->
             a = eval(a_node, env) |> Builtins.unwrap_mv_primary()
             if is_integer(a), do: a + 1, else: Builtins.add_two(a, 1)
 
           _ ->
-            eval_call(op, args, env)
+            ExLisp.Condition.error(:program_error, "1+ requires one argument")
         end
 
-      op when op in [:"1-", :"_cl_1-_", :"1-"] and not is_map_key(env, {:fun, op}) ->
+      op when op in [:"1-", :"1_", :_cl_1minus_] and not is_map_key(env, {:fun, op}) ->
         case args do
           [a_node] ->
             a = eval(a_node, env) |> Builtins.unwrap_mv_primary()
             if is_integer(a), do: a - 1, else: Builtins.sub_two(a, 1)
 
           _ ->
-            eval_call(op, args, env)
+            ExLisp.Condition.error(:program_error, "1- requires one argument")
         end
 
       op when op in [:<, :"_cl_<_"] and not is_map_key(env, {:fun, op}) ->
@@ -1531,6 +1531,17 @@ defmodule ExLisp.Evaluator do
         case args do
           [arg_node] ->
             lisp_form = eval(arg_node, env) |> Builtins.unwrap_mv_primary()
+
+            case lisp_form do
+              [op | args]
+              when op in [:"1-", :"1_", :_cl_1minus_] and
+                     (args == [] or length(args) != 1) ->
+                ExLisp.Condition.error(:program_error, "1- requires one argument")
+
+              _ ->
+                :ok
+            end
+
             ast = ExLisp.Macro.lisp_data_to_ast(lisp_form)
             eval(ast, %{})
 

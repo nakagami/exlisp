@@ -1129,8 +1129,16 @@ defmodule ExLisp.Builtins do
   defp number_to_float(%ExLisp.Ratio{} = value), do: ExLisp.Ratio.to_float(value)
   defp number_to_float(value) when is_number(value), do: value * 1.0
 
-  def min([first | rest]), do: Enum.reduce(rest, first, &min/2)
-  def min([]), do: raise(ArgumentError, "min requires at least 1 argument")
+  def min([first | rest]) do
+    validate_real!(first)
+
+    Enum.reduce(rest, first, fn value, acc ->
+      validate_real!(value)
+      min(acc, value)
+    end)
+  end
+
+  def min([]), do: ExLisp.Condition.error(:program_error, "MIN requires at least one argument")
 
   def min(a, b) do
     case compare_nums(a, b) do
@@ -1140,8 +1148,16 @@ defmodule ExLisp.Builtins do
     end
   end
 
-  def max([first | rest]), do: Enum.reduce(rest, first, &max/2)
-  def max([]), do: raise(ArgumentError, "max requires at least 1 argument")
+  def max([first | rest]) do
+    validate_real!(first)
+
+    Enum.reduce(rest, first, fn value, acc ->
+      validate_real!(value)
+      max(acc, value)
+    end)
+  end
+
+  def max([]), do: ExLisp.Condition.error(:program_error, "MAX requires at least one argument")
 
   def max(a, b) do
     case compare_nums(a, b) do
@@ -1149,6 +1165,14 @@ defmodule ExLisp.Builtins do
       relation when relation in [:lt, :eq] -> b
       :invalid -> ExLisp.Condition.error(:type_error, datum: [a, b], expected_type: :real)
     end
+  end
+
+  defp validate_real!(value) do
+    unless ExLisp.Type.typep(value, :real) do
+      ExLisp.Condition.error(:type_error, datum: value, expected_type: :real)
+    end
+
+    value
   end
 
   def mod(n, d) when is_integer(n) and is_integer(d) do
@@ -2785,21 +2809,33 @@ defmodule ExLisp.Builtins do
 
   # --- List operations ---
 
-  def rplaca(cons, object), do: ExLisp.MutableCons.rplaca(cons, object)
+  def rplaca(cons, object) do
+    unless consp(cons) == :t do
+      ExLisp.Condition.error(:type_error, datum: cons, expected_type: :cons)
+    end
+
+    ExLisp.MutableCons.rplaca(cons, object)
+  end
 
   def rplaca(args) when is_list(args) do
     case args do
       [c, obj] -> rplaca(c, obj)
-      _ -> raise ArgumentError, "rplaca requires 2 arguments"
+      _ -> ExLisp.Condition.error(:program_error, "RPLACA requires two arguments")
     end
   end
 
-  def rplacd(cons, object), do: ExLisp.MutableCons.rplacd(cons, object)
+  def rplacd(cons, object) do
+    unless consp(cons) == :t do
+      ExLisp.Condition.error(:type_error, datum: cons, expected_type: :cons)
+    end
+
+    ExLisp.MutableCons.rplacd(cons, object)
+  end
 
   def rplacd(args) when is_list(args) do
     case args do
       [c, obj] -> rplacd(c, obj)
-      _ -> raise ArgumentError, "rplacd requires 2 arguments"
+      _ -> ExLisp.Condition.error(:program_error, "RPLACD requires two arguments")
     end
   end
 
