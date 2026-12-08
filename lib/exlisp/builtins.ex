@@ -384,14 +384,14 @@ defmodule ExLisp.Builtins do
     if proper_list?(list) do
       [:_values_, list]
     else
-      raise ArgumentError, "values-list requires a proper list, got: #{inspect(list)}"
+      ExLisp.Condition.error(:type_error, datum: list, expected_type: :list)
     end
   end
 
   def values_list(nil), do: [:_values_, []]
 
   def values_list(other) do
-    raise ArgumentError, "values-list requires a proper list, got: #{inspect(other)}"
+    ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
   end
 
   defp proper_list?([]), do: true
@@ -705,11 +705,13 @@ defmodule ExLisp.Builtins do
       :rationalp ->
         case args do
           [x] -> rationalp(x)
+          _ -> ExLisp.Condition.error(:program_error, "RATIONALP requires one argument")
         end
 
       :realp ->
         case args do
           [x] -> realp(x)
+          _ -> ExLisp.Condition.error(:program_error, "REALP requires one argument")
         end
 
       :parse_integer ->
@@ -745,7 +747,10 @@ defmodule ExLisp.Builtins do
         copy_symbol(args)
 
       :special_operator_p ->
-        special_operator_p(args)
+        case args do
+          [sym] -> special_operator_p_value(sym)
+          _ -> ExLisp.Condition.error(:program_error, "SPECIAL-OPERATOR-P requires one argument")
+        end
 
       :set ->
         case args do
@@ -862,8 +867,8 @@ defmodule ExLisp.Builtins do
 
       name when name in [:values_list, :_cl_values_list_] ->
         case raw_args do
-          [list | _] -> values_list(list)
-          _ -> values_list(nil)
+          [list] -> values_list(list)
+          _ -> ExLisp.Condition.error(:program_error, "VALUES-LIST requires one argument")
         end
 
       name when name in [:compile, :_cl_compile_] ->
@@ -3893,7 +3898,7 @@ defmodule ExLisp.Builtins do
   def tailp(args) when is_list(args) do
     case args do
       [sublist, list] -> tailp(sublist, list)
-      _ -> raise ArgumentError, "tailp requires 2 arguments"
+      _ -> ExLisp.Condition.error(:program_error, "TAILP requires two arguments")
     end
   end
 
@@ -7350,7 +7355,7 @@ defmodule ExLisp.Builtins do
   def string_trim(args) when is_list(args) do
     case args do
       [bag, s] -> string_trim(bag, s)
-      _ -> raise ArgumentError, "string-trim requires exactly 2 arguments"
+      _ -> ExLisp.Condition.error(:program_error, "STRING-TRIM requires two arguments")
     end
   end
 
@@ -7372,7 +7377,7 @@ defmodule ExLisp.Builtins do
   def string_left_trim(args) when is_list(args) do
     case args do
       [bag, s] -> string_left_trim(bag, s)
-      _ -> raise ArgumentError, "string-left-trim requires exactly 2 arguments"
+      _ -> ExLisp.Condition.error(:program_error, "STRING-LEFT-TRIM requires two arguments")
     end
   end
 
@@ -7386,7 +7391,7 @@ defmodule ExLisp.Builtins do
   def string_right_trim(args) when is_list(args) do
     case args do
       [bag, s] -> string_right_trim(bag, s)
-      _ -> raise ArgumentError, "string-right-trim requires exactly 2 arguments"
+      _ -> ExLisp.Condition.error(:program_error, "STRING-RIGHT-TRIM requires two arguments")
     end
   end
 
@@ -10647,14 +10652,15 @@ defmodule ExLisp.Builtins do
                        :unwind_protect
                      ])
 
-  def special_operator_p(args) when is_list(args) do
-    case args do
-      [sym] -> special_operator_p(sym)
-      _ -> raise ArgumentError, "special-operator-p requires 1 argument"
-    end
+  def special_operator_p(sym) do
+    special_operator_p_value(sym)
   end
 
-  def special_operator_p(sym) do
+  defp special_operator_p_value(sym) do
+    unless symbol_designator?(sym) do
+      ExLisp.Condition.error(:type_error, datum: sym, expected_type: :symbol)
+    end
+
     norm = normalize_sym_prop(sym)
     MapSet.member?(@special_operators, norm) |> lisp_bool()
   end
