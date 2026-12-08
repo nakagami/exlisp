@@ -217,7 +217,7 @@ defmodule ExLisp.Stream do
 
   def make_string_output_stream(opts \\ []) do
     opt_list = if is_list(opts), do: opts, else: [opts]
-    parsed_opts = ExLisp.Builtins.parse_lisp_keywords(opt_list)
+    parsed_opts = ExLisp.Builtins.parse_lisp_keywords(opt_list, [:element_type])
     etype = Keyword.get(parsed_opts, :element_type, :character)
 
     {:ok, pid} = StringIO.open("")
@@ -232,8 +232,21 @@ defmodule ExLisp.Stream do
     }
   end
 
-  def get_output_stream_string(%__MODULE__{device: pid}) when is_pid(pid) do
-    StringIO.flush(pid)
+  def get_output_stream_string(%__MODULE__{device: pid, element_type: element_type})
+      when is_pid(pid) do
+    text = StringIO.flush(pid)
+
+    if element_type in [nil, nil] do
+      ExLisp.Builtins.make_array([
+        String.length(text),
+        :element_type,
+        nil,
+        :initial_contents,
+        text
+      ])
+    else
+      text
+    end
   end
 
   def get_output_stream_string(pid) when is_pid(pid) do
@@ -270,12 +283,22 @@ defmodule ExLisp.Stream do
   def make_concatenated_stream(streams \\ [])
 
   def make_concatenated_stream(streams) when is_list(streams) do
+    unless Enum.all?(streams, &(input_stream_p(&1) == :t)) do
+      ExLisp.Condition.error(:type_error, datum: streams, expected_type: :input_stream)
+    end
+
+    element_type =
+      case streams do
+        [] -> :t
+        [first | _] -> stream_element_type(first)
+      end
+
     %__MODULE__{
       id: System.unique_integer([:positive, :monotonic]),
       type: :concatenated,
       device: nil,
       mode: :input,
-      element_type: :character,
+      element_type: element_type,
       open: true,
       extra: %{streams: streams}
     }
@@ -295,12 +318,20 @@ defmodule ExLisp.Stream do
   def concatenated_stream_streams(_), do: []
 
   def make_two_way_stream(input_stream, output_stream) do
+    unless input_stream_p(input_stream) == :t do
+      ExLisp.Condition.error(:type_error, datum: input_stream, expected_type: :input_stream)
+    end
+
+    unless output_stream_p(output_stream) == :t do
+      ExLisp.Condition.error(:type_error, datum: output_stream, expected_type: :output_stream)
+    end
+
     %__MODULE__{
       id: System.unique_integer([:positive, :monotonic]),
       type: :two_way,
       device: nil,
       mode: :io,
-      element_type: :character,
+      element_type: stream_element_type(input_stream),
       open: true,
       extra: %{input: input_stream, output: output_stream}
     }
@@ -1305,6 +1336,7 @@ defmodule ExLisp.Stream do
   end
 
   defp binary_input_stream?(%__MODULE__{type: :string_input}), do: true
+  defp binary_input_stream?(%__MODULE__{type: :concatenated, extra: %{streams: []}}), do: true
 
   defp binary_input_stream?(%__MODULE__{} = stream),
     do: binary_element_type?(stream_element_type(stream))

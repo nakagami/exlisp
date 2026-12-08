@@ -633,18 +633,39 @@ defmodule ExLisp.Condition do
     fun = restart.fun
     arg_list = if is_list(args), do: args, else: [args]
 
-    cond do
-      is_function(fun, length(arg_list)) ->
-        apply(fun, arg_list)
+    if is_integer(restart[:expected_arity]) and restart[:expected_arity] != length(arg_list) do
+      ExLisp.Condition.error(
+        :program_error,
+        "Restart function requires #{restart[:expected_arity]} arguments"
+      )
+    end
 
-      is_function(fun, 1) and length(arg_list) != 1 ->
-        fun.(arg_list)
+    case fun do
+      %ExLisp.Closure{} ->
+        if fun.params != nil and not LispBeam.has_lambda_list_keywords?(fun.params) do
+          required = length(LispBeam.extract_param_names(fun.params))
 
-      is_function(fun, 0) and arg_list == [] ->
-        fun.()
+          if required != length(arg_list) do
+            ExLisp.Condition.error(
+              :program_error,
+              "Restart function requires #{required} arguments"
+            )
+          end
+        end
 
-      true ->
-        apply(fun, arg_list)
+        ExLisp.Builtins.invoke_fn(fun, arg_list)
+
+      _ ->
+        if restart[:expects_arg_list] do
+          fun.(arg_list)
+        else
+          cond do
+            is_function(fun, length(arg_list)) -> apply(fun, arg_list)
+            is_function(fun, 1) -> fun.(arg_list)
+            is_function(fun, 0) and arg_list == [] -> fun.()
+            true -> ExLisp.Builtins.invoke_fn(fun, arg_list)
+          end
+        end
     end
   end
 

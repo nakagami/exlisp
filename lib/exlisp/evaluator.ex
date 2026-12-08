@@ -3606,11 +3606,25 @@ defmodule ExLisp.Evaluator do
     %{
       name: LispBeam.extract_symbol_name(name_node),
       fun: eval(fn_node, env),
+      expected_arity: restart_function_arity(fn_node),
       report: Map.get(options, :report_function),
       test: Map.get(options, :test_function),
       interactive: Map.get(options, :interactive_function)
     }
   end
+
+  defp restart_function_arity(
+         {:list, _, [{:id, _, [function_op]}, {:list, _, [{:id, _, [lambda_op]}, params | _]}]}
+       )
+       when function_op in ["function", "FUNCTION"] and lambda_op in ["lambda", "LAMBDA"] do
+    case params do
+      {:list, _, values} -> length(values)
+      values when is_list(values) -> length(values)
+      _ -> nil
+    end
+  end
+
+  defp restart_function_arity(_), do: nil
 
   defp eval_restart_case([expr_node | clauses], env) do
     parsed_clauses =
@@ -3655,6 +3669,7 @@ defmodule ExLisp.Evaluator do
         %{
           name: name,
           fun: handler_fn,
+          expects_arg_list: true,
           report: report_val,
           test: test_val,
           interactive: interactive_val

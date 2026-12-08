@@ -3169,9 +3169,12 @@ defmodule ExLisp.Builtins do
   end
 
   defp test_match?(test_fn, item, candidate) do
+    ensure_test_arity!(test_fn, 2)
+
     case test_fn do
       {:test_not, pred} ->
-        not truthy?(invoke_fn(pred, [item, candidate]))
+        ensure_test_arity!(pred, 2)
+        not truthy?(invoke_test_fn(pred, [item, candidate]))
 
       :eq ->
         eq(unwrap_mv_primary(item), unwrap_mv_primary(candidate)) == :t
@@ -3189,7 +3192,47 @@ defmodule ExLisp.Builtins do
         test_match?(name, item, candidate)
 
       pred ->
-        truthy?(invoke_fn(pred, [item, candidate]))
+        truthy?(invoke_test_fn(pred, [item, candidate]))
+    end
+  end
+
+  defp invoke_test_fn(pred, args) do
+    if is_function(pred) do
+      {:arity, arity} = :erlang.fun_info(pred, :arity)
+
+      if arity != length(args) do
+        ExLisp.Condition.error(:program_error, "Invalid test function arity")
+      end
+    end
+
+    invoke_fn(pred, args)
+  rescue
+    error in [ArgumentError, FunctionClauseError] ->
+      ExLisp.Condition.error(
+        :program_error,
+        format_control: "Invalid test function arguments: #{Exception.message(error)}"
+      )
+  end
+
+  defp ensure_test_arity!(pred, arg_count) do
+    predicate_name =
+      case pred do
+        atom when is_atom(atom) -> Atom.to_string(atom)
+        %ExLisp.Closure{name: name} -> Atom.to_string(name || "")
+        %ExLisp.Symbol{name: name} -> name
+        _ -> ""
+      end
+      |> String.split([".", ":"], trim: true)
+      |> List.last()
+
+    arity =
+      if predicate_name in ["not", "identity", "null", "atom", "numberp"], do: 1
+
+    if arity != nil and arity != arg_count do
+      ExLisp.Condition.error(
+        :program_error,
+        format_control: "Invalid test function arity"
+      )
     end
   end
 
@@ -6146,7 +6189,7 @@ defmodule ExLisp.Builtins do
         end)
 
       _ ->
-        nil
+        ExLisp.Condition.error(:program_error, "POSITION requires item and sequence")
     end
   end
 
@@ -6219,7 +6262,7 @@ defmodule ExLisp.Builtins do
         do_position(item, seq, opts)
 
       _ ->
-        nil
+        ExLisp.Condition.error(:program_error, "POSITION requires item and sequence")
     end
   end
 
@@ -6304,7 +6347,7 @@ defmodule ExLisp.Builtins do
         end
 
       _ ->
-        nil
+        ExLisp.Condition.error(:program_error, "POSITION requires item and sequence")
     end
   end
 
@@ -13077,9 +13120,22 @@ defmodule ExLisp.Builtins do
 
   def make_two_way_stream(args) when is_list(args) do
     case args do
-      [in_s, out_s | _] -> ExLisp.Stream.make_two_way_stream(in_s, out_s)
-      _ -> raise ArgumentError, "make-two-way-stream requires 2 arguments"
+      [in_s, out_s] ->
+        ExLisp.Stream.make_two_way_stream(in_s, out_s)
+
+      _ ->
+        ExLisp.Condition.error(
+          :program_error,
+          "MAKE-TWO-WAY-STREAM requires input and output streams"
+        )
     end
+  end
+
+  def make_two_way_stream(_input) do
+    ExLisp.Condition.error(
+      :program_error,
+      "MAKE-TWO-WAY-STREAM requires input and output streams"
+    )
   end
 
   def make_two_way_stream(in_s, out_s), do: ExLisp.Stream.make_two_way_stream(in_s, out_s)
