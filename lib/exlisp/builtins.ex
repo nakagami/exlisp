@@ -263,6 +263,7 @@ defmodule ExLisp.Builtins do
                        :shadowing_import,
                        :import,
                        :unintern,
+                       :readtable_case,
                        :provide,
                        :require,
                        :read,
@@ -2726,6 +2727,7 @@ defmodule ExLisp.Builtins do
   defp symbol_designator?(:standard_io), do: false
   defp symbol_designator?(value) when is_atom(value), do: true
   defp symbol_designator?(%ExLisp.Symbol{}), do: true
+  defp symbol_designator?({:__keyword__, _}), do: true
   defp symbol_designator?(_), do: false
 
   defp normalize_type_spec(spec) do
@@ -10936,6 +10938,7 @@ defmodule ExLisp.Builtins do
   def compiler_macro_function(name), do: ExLisp.Env.get_compiler_macro(name)
 
   def symbol_name(%ExLisp.Symbol{name: name}), do: name
+  def symbol_name({:__keyword__, name}), do: symbol_name(name)
 
   def symbol_name(sym) do
     unless symbol_designator?(sym) do
@@ -13350,8 +13353,8 @@ defmodule ExLisp.Builtins do
 
   def readtable_case(args) when is_list(args) do
     case args do
-      [rt | _] -> ExLisp.Readtable.readtable_case(rt)
-      rt -> ExLisp.Readtable.readtable_case(rt)
+      [rt] -> ExLisp.Readtable.readtable_case(rt)
+      _ -> ExLisp.Condition.error(:program_error, "READTABLE-CASE requires one argument")
     end
   end
 

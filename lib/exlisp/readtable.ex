@@ -306,13 +306,27 @@ defmodule ExLisp.Readtable do
     :t
   end
 
-  def readtable_case(readtable \\ nil) do
-    {:readtable, tid} = resolve_rt(readtable)
+  def readtable_case do
+    {:readtable, tid} = resolve_rt(nil)
+    [{:case, c}] = :ets.lookup(tid, :case)
+    c || :upcase
+  end
+
+  def readtable_case(readtable) do
+    unless match?({:readtable, _}, readtable) do
+      ExLisp.Condition.error(:type_error, datum: readtable, expected_type: :readtable)
+    end
+
+    {:readtable, tid} = readtable
     [{:case, c}] = :ets.lookup(tid, :case)
     c || :upcase
   end
 
   def set_readtable_case(readtable, new_case) do
+    unless match?({:readtable, _}, readtable) do
+      ExLisp.Condition.error(:type_error, datum: readtable, expected_type: :readtable)
+    end
+
     {:readtable, tid} = resolve_rt(readtable)
     c = normalize_case(new_case)
     :ets.insert(tid, {:case, c})
@@ -333,7 +347,9 @@ defmodule ExLisp.Readtable do
   end
 
   defp resolve_rt({:readtable, _} = rt), do: rt
-  defp resolve_rt(_), do: current_readtable()
+
+  defp resolve_rt(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :readtable)
 
   defp to_char_code(%ExLisp.Character{code: c}), do: c
   defp to_char_code(c) when is_integer(c), do: c
@@ -382,15 +398,36 @@ defmodule ExLisp.Readtable do
     k_str = k |> Atom.to_string() |> String.trim_leading(":") |> String.downcase()
 
     case k_str do
-      "upcase" -> :upcase
-      "downcase" -> :downcase
-      "preserve" -> :preserve
-      "invert" -> :invert
-      _ -> :upcase
+      "upcase" ->
+        :upcase
+
+      "downcase" ->
+        :downcase
+
+      "preserve" ->
+        :preserve
+
+      "invert" ->
+        :invert
+
+      _ ->
+        ExLisp.Condition.error(
+          :type_error,
+          datum: k,
+          expected_type: [:member, :upcase, :downcase, :preserve, :invert]
+        )
     end
   end
 
-  defp normalize_case(_), do: :upcase
+  defp normalize_case({:__keyword__, value}), do: normalize_case(value)
+
+  defp normalize_case(other),
+    do:
+      ExLisp.Condition.error(
+        :type_error,
+        datum: other,
+        expected_type: [:member, :upcase, :downcase, :preserve, :invert]
+      )
 
   def invert_case(string) do
     has_upper = string |> String.graphemes() |> Enum.any?(&(&1 != String.downcase(&1)))
