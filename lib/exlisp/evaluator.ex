@@ -259,7 +259,7 @@ defmodule ExLisp.Evaluator do
             end)
 
           [] ->
-            0
+            ExLisp.Condition.error(:program_error, "- requires at least 1 argument")
         end
 
       op when op in [:*, :"_cl_*_"] and not is_map_key(env, {:fun, op}) ->
@@ -311,7 +311,7 @@ defmodule ExLisp.Evaluator do
             end)
 
           [] ->
-            0
+            ExLisp.Condition.error(:program_error, "/ requires at least 1 argument")
         end
 
       op when op in [:"1+", :"_cl_1+_", :"1+"] and not is_map_key(env, {:fun, op}) ->

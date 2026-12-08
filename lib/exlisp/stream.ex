@@ -564,7 +564,7 @@ defmodule ExLisp.Stream do
     file_length(List.last(streams))
   end
 
-  def file_length(%__MODULE__{device: pid}) when is_pid(pid) do
+  def file_length(%__MODULE__{type: :file, device: pid}) when is_pid(pid) do
     case :file.position(pid, :eof) do
       {:ok, size} ->
         :file.position(pid, :bof)
@@ -575,19 +575,9 @@ defmodule ExLisp.Stream do
     end
   end
 
-  def file_length(pid) when is_pid(pid) do
-    case :file.position(pid, :eof) do
-      {:ok, size} ->
-        :file.position(pid, :bof)
-        size
-
-      _ ->
-        nil
-    end
+  def file_length(stream) do
+    ExLisp.Condition.error(:type_error, datum: stream, expected_type: :file_stream)
   end
-
-  def file_length([s]), do: file_length(s)
-  def file_length(_), do: nil
 
   @doc "Returns the number of file-position units occupied by `string` on `stream`."
   def file_string_length(stream, string, opts \\ []) do

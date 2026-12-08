@@ -456,6 +456,7 @@ defmodule ExLisp.Builtins do
     case name do
       :+ -> 0
       :* -> 1
+      :/ -> ExLisp.Condition.error(:program_error, "/ requires at least 1 argument")
       :values -> values([])
       :gensym -> gensym([])
       _ -> do_dispatch_builtin(name, [], [])
@@ -916,6 +917,9 @@ defmodule ExLisp.Builtins do
   def divide_two(_a, 0),
     do: ExLisp.Condition.error(:division_by_zero, format_control: "division by zero")
 
+  def divide_two(_a, b) when is_float(b) and b == 0.0,
+    do: ExLisp.Condition.error(:division_by_zero, format_control: "division by zero")
+
   def divide_two(_a, %ExLisp.Ratio{numerator: 0}),
     do: ExLisp.Condition.error(:division_by_zero, format_control: "division by zero")
 
@@ -972,7 +976,7 @@ defmodule ExLisp.Builtins do
     do: Enum.reduce(args, 1, fn elem, acc -> mul_two(acc, elem) end)
 
   def divide(a, b), do: divide_two(a, b)
-  def divide([]), do: raise(ArgumentError, "divide requires at least 1 argument")
+  def divide([]), do: ExLisp.Condition.error(:program_error, "/ requires at least 1 argument")
   def divide([x]), do: divide_two(1, x)
   def divide([a, b]), do: divide_two(a, b)
 
@@ -1325,8 +1329,8 @@ defmodule ExLisp.Builtins do
     {:complex, scale * :math.cos(number_to_float(imag)), scale * :math.sin(number_to_float(imag))}
   end
 
-  def exp(%ExLisp.Ratio{} = x), do: :math.exp(ExLisp.Ratio.to_float(x))
-  def exp(x) when is_number(x), do: :math.exp(x * 1.0)
+  def exp(%ExLisp.Ratio{} = x), do: checked_exp(ExLisp.Ratio.to_float(x), :exp, [x])
+  def exp(x) when is_number(x), do: checked_exp(x * 1.0, :exp, [x])
 
   def expt(%ExLisp.Ratio{numerator: n, denominator: d}, power)
       when is_integer(power) and power >= 0 do
@@ -1374,20 +1378,68 @@ defmodule ExLisp.Builtins do
     if base < 0 do
       exp(mul_two(power, log({:complex, base * 1.0, 0.0})))
     else
-      :math.pow(base * 1.0, power)
+      checked_pow(base * 1.0, power, [base, power])
     end
   end
 
   def expt(base, power) when is_number(base) and is_number(power) do
-    :math.pow(base, power)
+    checked_pow(base, power, [base, power])
   end
 
   def expt(%ExLisp.Ratio{} = base, power) when is_number(power) do
-    :math.pow(ExLisp.Ratio.to_float(base), power)
+    checked_pow(ExLisp.Ratio.to_float(base), power, [base, power])
   end
 
   def expt(base, power) do
     exp(mul_two(power, log(base)))
+  end
+
+  defp checked_exp(value, operation, operands) do
+    result =
+      try do
+        :math.exp(value)
+      rescue
+        ArithmeticError ->
+          ExLisp.Condition.error(
+            :floating_point_overflow,
+            operation: operation,
+            operands: operands
+          )
+      end
+
+    if result == 0.0 and value != 0 do
+      ExLisp.Condition.error(
+        :floating_point_underflow,
+        operation: operation,
+        operands: operands
+      )
+    else
+      result
+    end
+  end
+
+  defp checked_pow(base, power, operands) do
+    result =
+      try do
+        :math.pow(base, power)
+      rescue
+        ArithmeticError ->
+          ExLisp.Condition.error(
+            :floating_point_overflow,
+            operation: :expt,
+            operands: operands
+          )
+      end
+
+    if result == 0.0 and base != 0 do
+      ExLisp.Condition.error(
+        :floating_point_underflow,
+        operation: :expt,
+        operands: operands
+      )
+    else
+      result
+    end
   end
 
   defp complex_integer_power(_base, 0), do: 1
@@ -2466,12 +2518,34 @@ defmodule ExLisp.Builtins do
   end
 
   def fboundp(sym) do
-    norm = normalize_sym_prop(sym)
+    norm = normalize_function_name(sym)
 
     (ExLisp.Env.has_fun?(norm) or macro_function(norm) != nil or
        BuiltinFunction.visible_builtin?(norm) or special_operator_p(norm) == :t)
     |> lisp_bool()
   end
+
+  defp normalize_function_name([:setf, name] = function_name) do
+    if symbol_designator?(name) do
+      :"setf_#{normalize_sym_prop(name)}"
+    else
+      ExLisp.Condition.error(:type_error, datum: function_name, expected_type: :function_name)
+    end
+  end
+
+  defp normalize_function_name(function_name) do
+    if symbol_designator?(function_name) do
+      normalize_sym_prop(function_name)
+    else
+      ExLisp.Condition.error(:type_error, datum: function_name, expected_type: :function_name)
+    end
+  end
+
+  defp symbol_designator?(nil), do: true
+  defp symbol_designator?(:standard_io), do: false
+  defp symbol_designator?(value) when is_atom(value), do: true
+  defp symbol_designator?(%ExLisp.Symbol{}), do: true
+  defp symbol_designator?(_), do: false
 
   defp normalize_type_spec(spec) do
     cond do
@@ -12911,7 +12985,6 @@ defmodule ExLisp.Builtins do
   def file_position(s), do: ExLisp.Stream.file_position(s, nil)
   def file_position(s, pos), do: ExLisp.Stream.file_position(s, pos)
 
-  def file_length(args) when is_list(args), do: ExLisp.Stream.file_length(args)
   def file_length(s), do: ExLisp.Stream.file_length(s)
 
   # --- Pathnames ---

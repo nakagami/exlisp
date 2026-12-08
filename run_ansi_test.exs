@@ -591,6 +591,7 @@ aux_files = [
   Path.join(ansi_test_dir, "auxiliary/packages00-aux.lsp"),
   Path.join(ansi_test_dir, "auxiliary/define-condition-aux.lsp"),
   Path.join(ansi_test_dir, "auxiliary/numbers-aux.lsp"),
+  Path.join(ansi_test_dir, "auxiliary/division-aux.lsp"),
   Path.join(ansi_test_dir, "auxiliary/times-aux.lsp"),
   Path.join(ansi_test_dir, "auxiliary/gcd-aux.lsp"),
   Path.join(ansi_test_dir, "auxiliary/reader-aux.lsp"),
