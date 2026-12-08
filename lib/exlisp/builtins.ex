@@ -5694,7 +5694,10 @@ defmodule ExLisp.Builtins do
         do_remove_elements(seq, match_fn, opts)
 
       _ ->
-        []
+        ExLisp.Condition.error(
+          :program_error,
+          "SUBSTITUTE requires newitem, olditem, and sequence"
+        )
     end
   end
 
@@ -5760,7 +5763,10 @@ defmodule ExLisp.Builtins do
         do_remove_elements(seq, match_fn, opts)
 
       _ ->
-        []
+        ExLisp.Condition.error(
+          :program_error,
+          "SUBSTITUTE-IF-NOT requires newitem, predicate, and sequence"
+        )
     end
   end
 
@@ -5886,7 +5892,10 @@ defmodule ExLisp.Builtins do
         do_substitute_elements(newitem, seq, match_fn, opts)
 
       _ ->
-        []
+        ExLisp.Condition.error(
+          :program_error,
+          "SUBSTITUTE requires newitem, olditem, and sequence"
+        )
     end
   end
 
@@ -5943,7 +5952,10 @@ defmodule ExLisp.Builtins do
         do_substitute_elements(newitem, seq, match_fn, opts)
 
       _ ->
-        []
+        ExLisp.Condition.error(
+          :program_error,
+          "SUBSTITUTE-IF-NOT requires newitem, predicate, and sequence"
+        )
     end
   end
 
@@ -6846,7 +6858,7 @@ defmodule ExLisp.Builtins do
         subst_tree(tree, match_fn, new_val)
 
       _ ->
-        raise ArgumentError, "subst requires at least 3 arguments"
+        ExLisp.Condition.error(:program_error, "SUBST requires new, old, and tree")
     end
   end
 
@@ -6868,7 +6880,7 @@ defmodule ExLisp.Builtins do
         subst_tree(tree, match_fn, new_val)
 
       _ ->
-        raise ArgumentError, "subst-if requires at least 3 arguments"
+        ExLisp.Condition.error(:program_error, "SUBST-IF requires new, predicate, and tree")
     end
   end
 
@@ -6890,7 +6902,7 @@ defmodule ExLisp.Builtins do
         subst_tree(tree, match_fn, new_val)
 
       _ ->
-        raise ArgumentError, "subst-if-not requires at least 3 arguments"
+        ExLisp.Condition.error(:program_error, "SUBST-IF-NOT requires new, predicate, and tree")
     end
   end
 
