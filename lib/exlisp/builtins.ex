@@ -275,7 +275,6 @@ defmodule ExLisp.Builtins do
                        :make_array,
                        :vector,
                        :aref,
-                       :make_symbol,
                        :copy_symbol,
                        :special_operator_p,
                        :logand,
@@ -700,6 +699,7 @@ defmodule ExLisp.Builtins do
       :rational ->
         case args do
           [x] -> rational(x)
+          _ -> ExLisp.Condition.error(:program_error, "RATIONAL requires one argument")
         end
 
       :rationalp ->
@@ -716,7 +716,16 @@ defmodule ExLisp.Builtins do
         parse_integer(args)
 
       :make_symbol ->
-        make_symbol(args)
+        case args do
+          [name] ->
+            make_symbol(name)
+
+          _ ->
+            ExLisp.Condition.error(
+              :program_error,
+              format_control: "MAKE-SYMBOL requires one string"
+            )
+        end
 
       :copy_symbol ->
         copy_symbol(args)
@@ -845,6 +854,12 @@ defmodule ExLisp.Builtins do
 
       name when name in [:compile, :_cl_compile_] ->
         compile(args)
+
+      name when name in [:eval, :_cl_eval_] ->
+        case args do
+          [form] -> eval(form)
+          _ -> ExLisp.Condition.error(:program_error, "EVAL requires one form")
+        end
 
       :quit ->
         quit(args)
@@ -2389,6 +2404,10 @@ defmodule ExLisp.Builtins do
   def rational(x) when is_float(x) do
     {n, d} = Float.ratio(x)
     ExLisp.Ratio.new(n, d)
+  end
+
+  def rational(other) do
+    ExLisp.Condition.error(:type_error, datum: other, expected_type: :real)
   end
 
   def symbolp(x) do
@@ -10436,17 +10455,11 @@ defmodule ExLisp.Builtins do
 
   def gentemp(args \\ []), do: gensym(args)
 
-  def make_symbol(args) when is_list(args) do
-    case args do
-      [name] ->
-        make_symbol(name)
-
-      _ ->
-        raise ArgumentError, "make-symbol requires 1 string argument"
-    end
-  end
-
   def make_symbol(name) do
+    unless stringp(name) == :t do
+      ExLisp.Condition.error(:type_error, datum: name, expected_type: :string)
+    end
+
     str = to_string_val(name)
     %ExLisp.Symbol{name: str, id: System.unique_integer([:positive, :monotonic])}
   end

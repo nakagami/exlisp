@@ -468,7 +468,11 @@ defmodule ExLisp.Env do
     else
       case :erlang.get({:"$special$", var_name}) do
         :__exlisp_unbound__ ->
-          raise RuntimeError, "Unbound variable: #{var_name}"
+          ExLisp.Condition.error(
+            :unbound_variable,
+            name: var_name,
+            format_control: "Unbound variable: #{var_name}"
+          )
 
         :undefined ->
           case :persistent_term.get({:exlisp_var, var_name}, :__not_found__) do
@@ -524,7 +528,11 @@ defmodule ExLisp.Env do
                       value
 
                     :error ->
-                      raise RuntimeError, "Unbound variable: #{var_name}"
+                      ExLisp.Condition.error(
+                        :unbound_variable,
+                        name: var_name,
+                        format_control: "Unbound variable: #{var_name}"
+                      )
                   end
               end
 

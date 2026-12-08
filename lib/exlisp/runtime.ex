@@ -95,13 +95,19 @@ defmodule ExLisp.Runtime do
             if ExLisp.Env.has_fun?(qualified_name) do
               ExLisp.Env.call_fun(qualified_name, mapped_args)
             else
-              raise RuntimeError,
-                    "Undefined function: #{inspect(sym)} (package #{ExLisp.Package.current_package()}, macro callsite #{inspect(macro_callsite)})"
+              ExLisp.Condition.error(
+                :undefined_function,
+                name: sym,
+                format_control: "Undefined function: #{inspect(sym)}"
+              )
             end
 
           true ->
-            raise RuntimeError,
-                  "Undefined function: #{inspect(sym)} (package #{ExLisp.Package.current_package()}, macro callsite #{inspect(Process.get(:exlisp_macro_callsite_package))})"
+            ExLisp.Condition.error(
+              :undefined_function,
+              name: sym,
+              format_control: "Undefined function: #{inspect(sym)}"
+            )
         end
     end
   end

@@ -1529,13 +1529,13 @@ defmodule ExLisp.Evaluator do
 
       op when op in [:eval, :_cl_eval_] ->
         case args do
-          [arg_node | _] ->
+          [arg_node] ->
             lisp_form = eval(arg_node, env) |> Builtins.unwrap_mv_primary()
             ast = ExLisp.Macro.lisp_data_to_ast(lisp_form)
             eval(ast, %{})
 
           _ ->
-            nil
+            ExLisp.Condition.error(:program_error, "EVAL requires one form")
         end
 
       _ ->
