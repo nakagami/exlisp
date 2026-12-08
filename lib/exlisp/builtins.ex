@@ -2564,7 +2564,7 @@ defmodule ExLisp.Builtins do
   def null(x), do: !truthy?(x) |> lisp_bool()
   def endp(x) when x in [nil, []], do: :t
   def endp(x) when is_list(x), do: nil
-  def endp(x), do: raise("type-error: expected list, got #{inspect(x)}")
+  def endp(x), do: ExLisp.Condition.error(:type_error, datum: x, expected_type: :list)
   def not_fn(x), do: !truthy?(x) |> lisp_bool()
 
   def zerop([:_values_ | _] = v), do: zerop(unwrap_mv_primary(v))
@@ -3101,6 +3101,10 @@ defmodule ExLisp.Builtins do
         String.reverse(seq)
 
       is_list(seq) ->
+        unless proper_list?(seq) do
+          ExLisp.Condition.error(:type_error, datum: seq, expected_type: :sequence)
+        end
+
         try do
           :lists.reverse(seq)
         rescue
@@ -3126,7 +3130,7 @@ defmodule ExLisp.Builtins do
         ])
 
       true ->
-        seq
+        ExLisp.Condition.error(:type_error, datum: seq, expected_type: :sequence)
     end
   end
 
@@ -3160,6 +3164,10 @@ defmodule ExLisp.Builtins do
         0
 
       is_list(seq) ->
+        unless proper_list?(seq) do
+          ExLisp.Condition.error(:type_error, datum: seq, expected_type: :sequence)
+        end
+
         Kernel.length(seq)
 
       is_binary(seq) ->
@@ -3175,7 +3183,7 @@ defmodule ExLisp.Builtins do
         end
 
       true ->
-        0
+        ExLisp.Condition.error(:type_error, datum: seq, expected_type: :sequence)
     end
   end
 
@@ -4536,7 +4544,7 @@ defmodule ExLisp.Builtins do
         hd(lists)
 
       _ ->
-        raise ArgumentError, "mapl requires a function and at least one list"
+        ExLisp.Condition.error(:program_error, "MAPL requires a function and at least one list")
     end
   end
 
@@ -4549,7 +4557,7 @@ defmodule ExLisp.Builtins do
         append(res_lists)
 
       _ ->
-        raise ArgumentError, "mapcon requires a function and at least one list"
+        ExLisp.Condition.error(:program_error, "MAPCON requires a function and at least one list")
     end
   end
 
@@ -5347,7 +5355,7 @@ defmodule ExLisp.Builtins do
         end
 
       _ ->
-        nil
+        ExLisp.Condition.error(:program_error, "SEARCH requires two sequences")
     end
   end
 
@@ -5539,7 +5547,7 @@ defmodule ExLisp.Builtins do
         end
 
       _ ->
-        nil
+        ExLisp.Condition.error(:program_error, "MISMATCH requires two sequences")
     end
   end
 
@@ -5635,7 +5643,7 @@ defmodule ExLisp.Builtins do
         end
 
       _ ->
-        nil
+        ExLisp.Condition.error(:program_error, "REDUCE requires function and sequence")
     end
   end
 
@@ -6233,7 +6241,7 @@ defmodule ExLisp.Builtins do
         end)
 
       _ ->
-        nil
+        ExLisp.Condition.error(:program_error, "FIND-IF requires predicate and sequence")
     end
   end
 
@@ -6262,7 +6270,7 @@ defmodule ExLisp.Builtins do
         end)
 
       _ ->
-        nil
+        ExLisp.Condition.error(:program_error, "FIND-IF-NOT requires predicate and sequence")
     end
   end
 
@@ -6409,7 +6417,7 @@ defmodule ExLisp.Builtins do
         end
 
       _ ->
-        nil
+        ExLisp.Condition.error(:program_error, "POSITION-IF-NOT requires predicate and sequence")
     end
   end
 
@@ -6452,7 +6460,7 @@ defmodule ExLisp.Builtins do
         end)
 
       _ ->
-        0
+        ExLisp.Condition.error(:program_error, "COUNT requires item and sequence")
     end
   end
 
@@ -6489,7 +6497,7 @@ defmodule ExLisp.Builtins do
         end)
 
       _ ->
-        0
+        ExLisp.Condition.error(:program_error, "COUNT-IF requires predicate and sequence")
     end
   end
 
@@ -6526,7 +6534,7 @@ defmodule ExLisp.Builtins do
         end)
 
       _ ->
-        0
+        ExLisp.Condition.error(:program_error, "COUNT-IF-NOT requires predicate and sequence")
     end
   end
 
@@ -6774,14 +6782,16 @@ defmodule ExLisp.Builtins do
             seq
 
           is_binary(seq) ->
-            list_to_string_compat(sorted)
+            sorted
+            |> list_to_string_compat()
+            |> then(&ExLisp.MutableString.replace(seq, &1))
 
           true ->
             sorted
         end
 
       _ ->
-        []
+        ExLisp.Condition.error(:program_error, "SORT requires sequence and predicate")
     end
   end
 
@@ -6795,6 +6805,10 @@ defmodule ExLisp.Builtins do
         []
 
       is_list(seq) ->
+        unless proper_list?(seq) do
+          ExLisp.Condition.error(:type_error, datum: seq, expected_type: :sequence)
+        end
+
         copy_list_cells(seq)
 
       is_binary(seq) ->
@@ -6813,7 +6827,7 @@ defmodule ExLisp.Builtins do
         make_array([Kernel.length(list), :initial_contents, list, :element_type, raw_elem_type])
 
       true ->
-        raise ArgumentError, "copy-seq: #{inspect(seq)} is not a sequence"
+        ExLisp.Condition.error(:type_error, datum: seq, expected_type: :sequence)
     end
   end
 
