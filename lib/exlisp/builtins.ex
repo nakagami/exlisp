@@ -725,6 +725,12 @@ defmodule ExLisp.Builtins do
           _ -> ExLisp.Condition.error(:program_error, "READ-BYTE requires a stream")
         end
 
+      name when name in [:array_rank, :array_dimensions, :array_total_size] ->
+        case args do
+          [array] -> Kernel.apply(__MODULE__, name, [array])
+          _ -> ExLisp.Condition.error(:program_error, "#{name} requires one array")
+        end
+
       :write_byte ->
         case args do
           [byte, stream] -> write_byte(byte, stream)
@@ -4862,12 +4868,18 @@ defmodule ExLisp.Builtins do
       [size] when is_integer(size) and size >= 0 ->
         if size == 0, do: [], else: List.duplicate(nil, size)
 
+      [size] ->
+        ExLisp.Condition.error(:type_error, datum: size, expected_type: [:integer, 0])
+
       _ ->
-        raise ArgumentError, "make-list requires non-negative integer size"
+        ExLisp.Condition.error(:program_error, "MAKE-LIST requires a non-negative integer size")
     end
   end
 
-  def make_list(size), do: make_list([size])
+  def make_list(size) when is_integer(size) and size >= 0, do: make_list([size])
+
+  def make_list(size),
+    do: ExLisp.Condition.error(:type_error, datum: size, expected_type: [:integer, 0])
 
   def make_sequence(args) when is_list(args) do
     case args do
@@ -8694,14 +8706,14 @@ defmodule ExLisp.Builtins do
 
   def simple_vector_p(_), do: nil
 
-  def array_dimensions([arr]), do: array_dimensions(arr)
-
   def array_dimensions({:array, dims, tid}) do
     current_array_dimensions(tid, dims)
   end
 
   def array_dimensions(str) when is_binary(str), do: [String.length(str)]
-  def array_dimensions(_), do: nil
+
+  def array_dimensions(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :array)
 
   def array_dimension([arr, axis]), do: array_dimension(arr, axis)
 
@@ -8715,10 +8727,11 @@ defmodule ExLisp.Builtins do
 
   def array_dimension(_, _), do: nil
 
-  def array_rank([arr]), do: array_rank(arr)
   def array_rank({:array, _, _} = arr), do: arr |> array_dimensions() |> length()
   def array_rank(str) when is_binary(str), do: 1
-  def array_rank(_), do: 0
+
+  def array_rank(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :array)
 
   def array_in_bounds_p([str | indices]) when is_binary(str) do
     indices =
@@ -8861,7 +8874,9 @@ defmodule ExLisp.Builtins do
   end
 
   def array_total_size(str) when is_binary(str), do: String.length(str)
-  def array_total_size(_), do: 0
+
+  def array_total_size(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :array)
 
   def vector_push(val, {:array, _dims, tid} = arr) do
     case :ets.lookup(tid, :__meta__) do

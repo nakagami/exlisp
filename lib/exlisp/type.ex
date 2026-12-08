@@ -964,10 +964,13 @@ defmodule ExLisp.Type do
             true
 
           [:simple_array, elem, dims] ->
-            elem_match?(elem, :character) and dims_match?(dims, 1)
+            (elem in [:*, :_] or
+               (t1_norm == :simple_base_string and elem in [:character, :base_char])) and
+              dims_match?(dims, 1)
 
           [:simple_array, elem] ->
-            elem_match?(elem, :character)
+            elem in [:*, :_] or
+              (t1_norm == :simple_base_string and elem in [:character, :base_char])
 
           [:simple_array] ->
             true
@@ -1215,6 +1218,19 @@ defmodule ExLisp.Type do
           t2_norm in [:array] ->
         true
 
+      is_list(t1_norm) and hd(t1_norm) == :simple_array and
+          t2_norm in [:simple_string, :string] ->
+        case t1_norm do
+          [:simple_array, type, dims | _] when type in [nil, :null, [:not, :t]] ->
+            dims_match?(dims, 1)
+
+          [:simple_array, [:not, :t], dims | _] ->
+            dims_match?(dims, 1)
+
+          _ ->
+            false
+        end
+
       is_list(t1_norm) and hd(t1_norm) == :complex and t2_norm == :complex ->
         true
 
@@ -1356,10 +1372,20 @@ defmodule ExLisp.Type do
 
       head1 == :simple_array and head2 == :simple_array ->
         case {args1, args2} do
-          {[e1, d1 | _], [e2, d2 | _]} -> elem_match?(e2, e1) and dims_subtype?(d1, d2)
-          {[e1 | _], [e2 | _]} -> elem_match?(e2, e1)
-          {_, []} -> true
-          _ -> false
+          {[nil, d1 | _], [e2, d2 | _]} when e2 in [:character, :base_char] ->
+            dims_subtype?(d1, d2)
+
+          {[e1, d1 | _], [e2, d2 | _]} ->
+            elem_match?(e2, e1) and dims_subtype?(d1, d2)
+
+          {[e1 | _], [e2 | _]} ->
+            elem_match?(e2, e1)
+
+          {_, []} ->
+            true
+
+          _ ->
+            false
         end
 
       head1 == :vector and head2 in [:vector, :array] ->
@@ -1372,7 +1398,19 @@ defmodule ExLisp.Type do
 
       head1 in [:string, :simple_string, :base_string, :simple_base_string] and
           head2 in [:string, :vector, :array, :simple_array] ->
-        true
+        case {head1, head2, args1, args2} do
+          {_string_type, :simple_array, _, [elem | _]} ->
+            elem in [:*, :_]
+
+          _ ->
+            true
+        end
+
+      head1 == :simple_array and head2 == :simple_string ->
+        case args1 do
+          [nil | _] -> true
+          _ -> false
+        end
 
       true ->
         false
