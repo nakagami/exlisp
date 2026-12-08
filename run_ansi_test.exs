@@ -663,6 +663,7 @@ try do
       fn
         [symbol] -> ExLisp.Package.unintern(symbol)
         [symbol, package] -> ExLisp.Package.unintern(symbol, package)
+        _ -> ExLisp.Condition.error(:program_error, "UNINTERN requires one or two arguments")
       end,
       :unintern
     )

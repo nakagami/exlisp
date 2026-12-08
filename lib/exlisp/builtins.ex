@@ -257,10 +257,12 @@ defmodule ExLisp.Builtins do
                        :bit_orc2,
                        :compile,
                        :export,
+                       :rename_package,
                        :use_package,
                        :shadow,
                        :shadowing_import,
                        :import,
+                       :unintern,
                        :provide,
                        :require,
                        :read,
@@ -902,6 +904,13 @@ defmodule ExLisp.Builtins do
 
       :quit ->
         quit(args)
+
+      :unintern ->
+        case args do
+          [sym, pkg] -> ExLisp.Package.unintern(sym, pkg)
+          [sym] -> ExLisp.Package.unintern(sym)
+          _ -> ExLisp.Condition.error(:program_error, "UNINTERN requires one or two arguments")
+        end
 
       :receive ->
         receive_msg(args)
@@ -10839,7 +10848,7 @@ defmodule ExLisp.Builtins do
     case args do
       [sym] -> copy_symbol(sym, nil)
       [sym, copy_props] -> copy_symbol(sym, copy_props)
-      _ -> raise ArgumentError, "copy-symbol requires 1 or 2 arguments"
+      _ -> ExLisp.Condition.error(:program_error, "COPY-SYMBOL requires one or two arguments")
     end
   end
 
@@ -10929,14 +10938,11 @@ defmodule ExLisp.Builtins do
   def symbol_name(%ExLisp.Symbol{name: name}), do: name
 
   def symbol_name(sym) do
-    str =
-      cond do
-        is_atom(sym) ->
-          Atom.to_string(sym)
+    unless symbol_designator?(sym) do
+      ExLisp.Condition.error(:type_error, datum: sym, expected_type: :symbol)
+    end
 
-        true ->
-          to_string_val(sym)
-      end
+    str = Atom.to_string(sym)
 
     str = String.trim_leading(str, ":")
 
@@ -11031,6 +11037,10 @@ defmodule ExLisp.Builtins do
   end
 
   def symbol_function(sym) do
+    unless symbol_designator?(sym) do
+      ExLisp.Condition.error(:type_error, datum: sym, expected_type: :symbol)
+    end
+
     norm = normalize_sym_prop(sym)
     ExLisp.Env.get_fun(norm)
   end
@@ -11054,12 +11064,20 @@ defmodule ExLisp.Builtins do
   end
 
   def set_symbol_function(sym, fun) do
+    unless symbol_designator?(sym) do
+      ExLisp.Condition.error(:type_error, datum: sym, expected_type: :symbol)
+    end
+
     norm = normalize_sym_prop(sym)
     ExLisp.Env.put_fun(norm, fun)
     fun
   end
 
-  def set_fdefinition(sym, fun), do: set_symbol_function(sym, fun)
+  def set_fdefinition(sym, fun) do
+    norm = normalize_function_name(sym)
+    ExLisp.Env.put_fun(norm, fun)
+    fun
+  end
 
   def fmakunbound(sym) do
     norm = normalize_function_name(sym)
@@ -11069,6 +11087,10 @@ defmodule ExLisp.Builtins do
   end
 
   def makunbound(sym) do
+    unless symbol_designator?(sym) do
+      ExLisp.Condition.error(:type_error, datum: sym, expected_type: :symbol)
+    end
+
     norm = normalize_sym_prop(sym)
     ExLisp.Env.delete_var(norm)
     :erlang.erase(norm)
@@ -12485,9 +12507,14 @@ defmodule ExLisp.Builtins do
 
   def rename_package(args) when is_list(args) do
     case args do
-      [pkg, new_name, new_nicks | _] -> ExLisp.Package.rename_package(pkg, new_name, new_nicks)
-      [pkg, new_name] -> ExLisp.Package.rename_package(pkg, new_name, [])
-      _ -> raise ArgumentError, "rename-package requires at least 2 arguments"
+      [pkg, new_name, new_nicks] ->
+        ExLisp.Package.rename_package(pkg, new_name, new_nicks)
+
+      [pkg, new_name] ->
+        ExLisp.Package.rename_package(pkg, new_name, [])
+
+      _ ->
+        ExLisp.Condition.error(:program_error, "RENAME-PACKAGE requires two or three arguments")
     end
   end
 
@@ -12517,9 +12544,9 @@ defmodule ExLisp.Builtins do
 
   def export(args) when is_list(args) do
     case args do
-      [symbols, pkg | _] -> ExLisp.Package.export(symbols, pkg)
+      [symbols, pkg] -> ExLisp.Package.export(symbols, pkg)
       [symbols] -> ExLisp.Package.export(symbols)
-      symbols -> ExLisp.Package.export(symbols)
+      _ -> ExLisp.Condition.error(:program_error, "EXPORT requires one or two arguments")
     end
   end
 
@@ -12539,9 +12566,9 @@ defmodule ExLisp.Builtins do
 
   def import(args) when is_list(args) do
     case args do
-      [symbols, pkg | _] -> ExLisp.Package.import(symbols, pkg)
+      [symbols, pkg] -> ExLisp.Package.import(symbols, pkg)
       [symbols] -> ExLisp.Package.import(symbols)
-      symbols -> ExLisp.Package.import(symbols)
+      _ -> ExLisp.Condition.error(:program_error, "IMPORT requires one or two arguments")
     end
   end
 
@@ -12550,9 +12577,9 @@ defmodule ExLisp.Builtins do
 
   def shadow(args) when is_list(args) do
     case args do
-      [symbols, pkg | _] -> ExLisp.Package.shadow(symbols, pkg)
+      [symbols, pkg] -> ExLisp.Package.shadow(symbols, pkg)
       [symbols] -> ExLisp.Package.shadow(symbols)
-      symbols -> ExLisp.Package.shadow(symbols)
+      _ -> ExLisp.Condition.error(:program_error, "SHADOW requires one or two arguments")
     end
   end
 
@@ -12561,9 +12588,14 @@ defmodule ExLisp.Builtins do
 
   def shadowing_import(args) when is_list(args) do
     case args do
-      [symbols, pkg | _] -> ExLisp.Package.shadowing_import(symbols, pkg)
-      [symbols] -> ExLisp.Package.shadowing_import(symbols)
-      symbols -> ExLisp.Package.shadowing_import(symbols)
+      [symbols, pkg] ->
+        ExLisp.Package.shadowing_import(symbols, pkg)
+
+      [symbols] ->
+        ExLisp.Package.shadowing_import(symbols)
+
+      _ ->
+        ExLisp.Condition.error(:program_error, "SHADOWING-IMPORT requires one or two arguments")
     end
   end
 
@@ -12572,9 +12604,9 @@ defmodule ExLisp.Builtins do
 
   def use_package(args) when is_list(args) do
     case args do
-      [pkgs, target_pkg | _] -> ExLisp.Package.use_package(pkgs, target_pkg)
+      [pkgs, target_pkg] -> ExLisp.Package.use_package(pkgs, target_pkg)
       [pkgs] -> ExLisp.Package.use_package(pkgs)
-      pkgs -> ExLisp.Package.use_package(pkgs)
+      _ -> ExLisp.Condition.error(:program_error, "USE-PACKAGE requires one or two arguments")
     end
   end
 
@@ -12616,9 +12648,9 @@ defmodule ExLisp.Builtins do
 
   def unintern(args) when is_list(args) do
     case args do
-      [sym, pkg | _] -> ExLisp.Package.unintern(sym, pkg)
+      [sym, pkg] -> ExLisp.Package.unintern(sym, pkg)
       [sym] -> ExLisp.Package.unintern(sym)
-      sym -> ExLisp.Package.unintern(sym)
+      _ -> ExLisp.Condition.error(:program_error, "UNINTERN requires one or two arguments")
     end
   end
 

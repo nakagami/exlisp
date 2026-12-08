@@ -2553,17 +2553,18 @@ defmodule ExLisp.Evaluator do
 
             {getter, setter}
 
-          op in [
-            :symbol_function,
-            :_cl_symbol_function_,
-            :"symbol-function",
-            :fdefinition,
-            :_cl_fdefinition_
-          ] ->
+          op in [:symbol_function, :_cl_symbol_function_, :"symbol-function"] ->
             [sym_node | _] = place_args
             sym = eval(sym_node, env) |> Builtins.unwrap_mv_primary()
             getter = fn -> Builtins.symbol_function(sym) end
             setter = fn unwrapped -> Builtins.set_symbol_function(sym, unwrapped) end
+            {getter, setter}
+
+          op in [:fdefinition, :_cl_fdefinition_] ->
+            [sym_node | _] = place_args
+            sym = eval(sym_node, env) |> Builtins.unwrap_mv_primary()
+            getter = fn -> Builtins.fdefinition(sym) end
+            setter = fn unwrapped -> Builtins.set_fdefinition(sym, unwrapped) end
             {getter, setter}
 
           op in [:fill_pointer, :_cl_fill_pointer_, :"fill-pointer"] ->

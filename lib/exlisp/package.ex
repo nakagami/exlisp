@@ -1530,6 +1530,14 @@ defmodule ExLisp.Package do
   end
 
   def package_name(pkg_designator) do
+    unless valid_package_designator?(pkg_designator) do
+      ExLisp.Condition.error(
+        :type_error,
+        datum: pkg_designator,
+        expected_type: :package_designator
+      )
+    end
+
     case find_package(pkg_designator) do
       %ExLisp.Package{name: n} ->
         n
@@ -1543,8 +1551,12 @@ defmodule ExLisp.Package do
   end
 
   def package_nicknames(pkg_designator) do
-    if is_number(pkg_designator) and not is_struct(pkg_designator, ExLisp.Character) do
-      ExLisp.Condition.error(:type_error, "")
+    unless valid_package_designator?(pkg_designator) do
+      ExLisp.Condition.error(
+        :type_error,
+        datum: pkg_designator,
+        expected_type: :package_designator
+      )
     end
 
     case find_package(pkg_designator) do
@@ -2417,6 +2429,21 @@ defmodule ExLisp.Package do
     sym_list = if is_list(symbols), do: symbols, else: [symbols]
     sym_strs = Enum.map(sym_list, &symbol_to_str/1)
 
+    Enum.zip(sym_strs, sym_list)
+    |> Enum.each(fn {name, symbol} ->
+      case find_symbol_in_pkg(name, pkg) do
+        {:found, existing, _status} ->
+          if ExLisp.Builtins.eq(existing, symbol) != :t do
+            ExLisp.Condition.push_restarts([{:continue, fn -> :ok end}], fn ->
+              ExLisp.Condition.error(:package_error, package: pkg)
+            end)
+          end
+
+        :not_found ->
+          :ok
+      end
+    end)
+
     sources =
       Enum.zip(sym_strs, sym_list)
       |> Map.new(fn {name, symbol} ->
@@ -2573,7 +2600,17 @@ defmodule ExLisp.Package do
     end
   end
 
-  def unintern(symbol_desig, pkg_desig \\ nil) do
+  def unintern do
+    ExLisp.Condition.error(:program_error, "UNINTERN requires one or two arguments")
+  end
+
+  def unintern(symbol_desig), do: unintern(symbol_desig, nil)
+
+  def unintern(_, _, _) do
+    ExLisp.Condition.error(:program_error, "UNINTERN requires one or two arguments")
+  end
+
+  def unintern(symbol_desig, pkg_desig) do
     pkg =
       if is_nil(pkg_desig) do
         package = ExLisp.Env.get_var(:"*package*")
@@ -2931,6 +2968,16 @@ defmodule ExLisp.Package do
       name -> name
     end
   end
+
+  defp valid_package_designator?(%ExLisp.Package{}), do: true
+  defp valid_package_designator?(%ExLisp.Symbol{}), do: true
+  defp valid_package_designator?(%ExLisp.Character{}), do: true
+
+  defp valid_package_designator?(value)
+       when (is_atom(value) and value != :standard_io) or is_binary(value),
+       do: true
+
+  defp valid_package_designator?(_), do: false
 
   defp atom_symbol_name(atom) do
     atom

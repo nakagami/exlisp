@@ -4147,8 +4147,12 @@ defmodule LispBeam do
               name when name in [:symbol_function, :_cl_symbol_function_, :fdefinition] ->
                 case place_args do
                   [sym_node | _] ->
-                    {:call, 1,
-                     {:remote, 1, {:atom, 1, ExLisp.Builtins}, {:atom, 1, :set_symbol_function}},
+                    setter =
+                      if name in [:fdefinition],
+                        do: :set_fdefinition,
+                        else: :set_symbol_function
+
+                    {:call, 1, {:remote, 1, {:atom, 1, ExLisp.Builtins}, {:atom, 1, setter}},
                      [compile_expr(sym_node, local_env), compile_expr(val_node, local_env)]}
 
                   _ ->
