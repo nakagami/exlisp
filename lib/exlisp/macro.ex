@@ -215,6 +215,13 @@ defmodule ExLisp.Macro do
                 )
 
               _ ->
+                if nil_parameter?(elem) do
+                  ExLisp.Condition.error(
+                    :program_error,
+                    "NIL is not a valid destructuring parameter"
+                  )
+                end
+
                 val_expr =
                   {:list, 1,
                    [
@@ -431,6 +438,11 @@ defmodule ExLisp.Macro do
 
   defp param_symbol(name) when is_binary(name), do: LispBeam.extract_symbol_name(name)
   defp param_symbol(_), do: nil
+
+  defp nil_parameter?(nil), do: true
+  defp nil_parameter?({:lit, nil}), do: true
+  defp nil_parameter?({:id, _, [name]}), do: String.downcase(name) == "nil"
+  defp nil_parameter?(_), do: false
 
   defp parse_opt_item({:list, _pos, [var_node, default_node, supp_node | _]}) do
     {var_node, default_node, supp_node}

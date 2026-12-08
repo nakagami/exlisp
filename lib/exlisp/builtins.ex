@@ -266,6 +266,7 @@ defmodule ExLisp.Builtins do
                        :readtable_case,
                        :constantly,
                        :cerror,
+                       :signal,
                        :make_echo_stream,
                        :make_synonym_stream,
                        :open_stream_p,
@@ -436,6 +437,7 @@ defmodule ExLisp.Builtins do
 
   defp proper_list?([]), do: true
   defp proper_list?([_head, :., _tail]), do: false
+  defp proper_list?([_ | nil]), do: true
   defp proper_list?([_ | tail]) when is_list(tail), do: proper_list?(tail)
   defp proper_list?([_ | _]), do: false
   defp proper_list?(_), do: false
@@ -2176,6 +2178,8 @@ defmodule ExLisp.Builtins do
   def eql(%ExLisp.Symbol{id: xid, name: name}, %ExLisp.Symbol{id: yid, name: name}),
     do: (xid != nil and xid == yid) |> lisp_bool()
 
+  def eql(%ExLisp.Stream{id: id}, %ExLisp.Stream{id: id}), do: :t
+
   def eql(%ExLisp.Package{id: xid, name: x}, %ExLisp.Package{id: yid, name: y}),
     do: ((xid != nil and xid == yid) or x == y) |> lisp_bool()
 
@@ -3131,6 +3135,7 @@ defmodule ExLisp.Builtins do
   end
 
   defp ensure_proper_list!([]), do: :ok
+  defp ensure_proper_list!([_ | nil]), do: :ok
   defp ensure_proper_list!([_ | tail]) when is_list(tail), do: ensure_proper_list!(tail)
 
   defp ensure_proper_list!(other),
@@ -11534,19 +11539,19 @@ defmodule ExLisp.Builtins do
 
   def random(arg1, arg2 \\ nil)
 
-  def random(args, _state) when is_list(args) do
-    case args do
-      [limit, state | _] -> random(limit, state)
-      [limit | _] -> random(limit, nil)
-      _ -> 0
-    end
-  end
-
   def random(limit, state) when is_integer(limit) and limit > 0,
     do: random_from_state(limit, state, &:rand.uniform_s/2)
 
   def random(limit, state) when is_float(limit) and limit > 0.0,
     do: random_from_state(limit, state, fn _, seed -> :rand.uniform_s(seed) end)
+
+  def random(limit, _state),
+    do:
+      ExLisp.Condition.error(
+        :type_error,
+        datum: limit,
+        expected_type: [:or, [:integer, 1, :*], [:float, 0, :*]]
+      )
 
   def make_random_state(args \\ nil)
 
@@ -12098,6 +12103,7 @@ defmodule ExLisp.Builtins do
 
   defp do_getf(nil, _indicator, default), do: default
   defp do_getf([], _indicator, default), do: default
+  defp do_getf([_single | nil], _indicator, default), do: default
   defp do_getf([_single], _indicator, default), do: default
 
   defp do_getf([k, v | rest], indicator, default) do
