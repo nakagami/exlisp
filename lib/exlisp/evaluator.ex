@@ -344,9 +344,18 @@ defmodule ExLisp.Evaluator do
           end
       end
 
-    value
-    |> ExLisp.MutableCons.resolve_cell()
-    |> ExLisp.MutableString.resolve()
+    case value do
+      value when is_list(value) ->
+        value
+        |> ExLisp.MutableCons.resolve_cell()
+        |> ExLisp.MutableString.resolve()
+
+      value when is_binary(value) ->
+        ExLisp.MutableString.resolve(value)
+
+      value ->
+        value
+    end
   end
 
   defp keyword_symbol?(sym) when is_atom(sym) do
@@ -361,10 +370,9 @@ defmodule ExLisp.Evaluator do
   defp eval_compound(op_node, args, full_form, env) do
     op = normalize_qualified_op(LispBeam.extract_op_name(op_node))
 
-    if direct_global_call?(op, env) do
-      eval_call(op, args, env)
-    else
-      eval_compound_dispatched(op, op_node, args, full_form, env)
+    case direct_global_fun(op, env) do
+      {:ok, fun} -> eval_known_call(op, fun, args, env)
+      :error -> eval_compound_dispatched(op, op_node, args, full_form, env)
     end
   end
 
@@ -1743,12 +1751,21 @@ defmodule ExLisp.Evaluator do
     end
   end
 
-  defp direct_global_call?(op, env) do
-    not MapSet.member?(@compound_dispatch_ops, op) and
-      not is_map_key(env, {:fun, op}) and
-      not is_map_key(env, {:macro, op}) and
-      :persistent_term.get({:exlisp_fun, op}, :__not_found__) != :__not_found__ and
-      :persistent_term.get({:exlisp_macro, op}, :__not_found__) == :__not_found__
+  defp direct_global_fun(op, env) do
+    case :persistent_term.get({:exlisp_fun, op}, :__not_found__) do
+      :__not_found__ ->
+        :error
+
+      fun ->
+        if not MapSet.member?(@compound_dispatch_ops, op) and
+             not is_map_key(env, {:fun, op}) and
+             not is_map_key(env, {:macro, op}) and
+             :persistent_term.get({:exlisp_macro, op}, :__not_found__) == :__not_found__ do
+          {:ok, fun}
+        else
+          :error
+        end
+    end
   end
 
   defp normalize_qualified_op(op) when is_atom(op) do
@@ -1898,6 +1915,45 @@ defmodule ExLisp.Evaluator do
       end)
 
     invoke_call(op, eval_args, env)
+  end
+
+  defp eval_known_call(op, fun, [], _env) do
+    invoke_known_call(op, fun, [])
+  end
+
+  defp eval_known_call(op, fun, [a_node], env) do
+    a = eval(a_node, env) |> Builtins.unwrap_mv_primary()
+    invoke_known_call(op, fun, [a])
+  end
+
+  defp eval_known_call(op, fun, [a_node, b_node], env) do
+    a = eval(a_node, env) |> Builtins.unwrap_mv_primary()
+    b = eval(b_node, env) |> Builtins.unwrap_mv_primary()
+    invoke_known_call(op, fun, [a, b])
+  end
+
+  defp eval_known_call(op, fun, [a_node, b_node, c_node], env) do
+    a = eval(a_node, env) |> Builtins.unwrap_mv_primary()
+    b = eval(b_node, env) |> Builtins.unwrap_mv_primary()
+    c = eval(c_node, env) |> Builtins.unwrap_mv_primary()
+    invoke_known_call(op, fun, [a, b, c])
+  end
+
+  defp eval_known_call(op, fun, args, env) do
+    eval_args =
+      Enum.map(args, fn arg ->
+        eval(arg, env) |> Builtins.unwrap_mv_primary()
+      end)
+
+    invoke_known_call(op, fun, eval_args)
+  end
+
+  defp invoke_known_call(op, fun, args) do
+    if Process.get(:exlisp_jit_disabled, false) do
+      ExLisp.Runtime.invoke_fn(fun, args)
+    else
+      ExLisp.JIT.invoke_normalized(op, fun, args)
+    end
   end
 
   defp invoke_call(op, args, env) do

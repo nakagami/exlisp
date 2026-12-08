@@ -356,6 +356,9 @@ defmodule CommonLispTest do
       assert ExLisp.eval("(= 5 6)") == nil
       assert ExLisp.eval("(/= 5 6)") == :t
       assert ExLisp.eval("(/= 5 5)") == nil
+      assert ExLisp.eval("(/= 1 2 3 4)") == :t
+      assert ExLisp.eval("(/= 1 2 1 4)") == nil
+      assert ExLisp.eval("(/= 1 1.0 2)") == nil
       assert ExLisp.eval("(< 1 2 3)") == :t
       assert ExLisp.eval("(< 1 3 2)") == nil
       assert ExLisp.eval("(<= 1 2 2 3)") == :t
@@ -484,6 +487,7 @@ defmodule CommonLispTest do
       assert ExLisp.eval("(list 1 2 3)") == [1, 2, 3]
       assert ExLisp.eval("(list* 1 2 '(3 4))") == [1, 2, 3, 4]
       assert ExLisp.eval("(append '(1 2) '(3 4))") == [1, 2, 3, 4]
+      assert ExLisp.eval("(append '(1 2) nil '(3 4))") == [1, 2, 3, 4]
       assert ExLisp.eval("(reverse '(1 2 3))") == [3, 2, 1]
       assert ExLisp.eval("(length '(1 2 3 4))") == 4
     end

@@ -2082,6 +2082,14 @@ defmodule ExLisp.Builtins do
   def num_neq([_]), do: :t
   def num_neq([a, b]), do: num_neq_two(a, b)
 
+  def num_neq([_, _, _ | _] = args) do
+    if Enum.all?(args, &is_integer/1) do
+      lisp_bool(MapSet.size(MapSet.new(args)) == Kernel.length(args))
+    else
+      lisp_bool(all_pairs_neq?(args))
+    end
+  end
+
   def num_neq(args) when is_list(args) do
     all_pairs_neq?(args) |> lisp_bool()
   end
@@ -3082,7 +3090,7 @@ defmodule ExLisp.Builtins do
   def append([single]), do: single
 
   def append(lists) when is_list(lists) do
-    norm_lists = normalize_raw_args(lists)
+    norm_lists = if proper_list?(lists), do: lists, else: normalize_raw_args(lists)
 
     case norm_lists do
       [] ->
@@ -3119,17 +3127,15 @@ defmodule ExLisp.Builtins do
               acc
 
             is_list(list) ->
-              clean_list = normalize_raw_args(list)
-
               cond do
                 acc in [nil, []] ->
-                  clean_list
+                  list
 
                 is_list(acc) ->
-                  clean_list ++ acc
+                  list ++ acc
 
                 true ->
-                  Enum.reduce(Enum.reverse(clean_list), acc, fn elem, tail -> [elem | tail] end)
+                  Enum.reduce(Enum.reverse(list), acc, fn elem, tail -> [elem | tail] end)
               end
 
             true ->
