@@ -3494,7 +3494,7 @@ defmodule ExLisp.Builtins do
         ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
 
       _ ->
-        raise ArgumentError, "member requires at least 2 arguments"
+        ExLisp.Condition.error(:program_error, "MEMBER requires at least two arguments")
     end
   end
 
@@ -3519,12 +3519,12 @@ defmodule ExLisp.Builtins do
     if test_match?(test_fn, item, h_val) do
       list
     else
-      raise ArgumentError, "member requires a proper list, got dotted tail: #{inspect(tail)}"
+      ExLisp.Condition.error(:type_error, datum: tail, expected_type: :list)
     end
   end
 
   defp find_member_rec(_item, other, _test_fn, _key_fn) do
-    raise ArgumentError, "member requires a proper list, got: #{inspect(other)}"
+    ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
   end
 
   def member_if(args) when is_list(args) do
@@ -3541,7 +3541,7 @@ defmodule ExLisp.Builtins do
         ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
 
       _ ->
-        raise ArgumentError, "member-if requires at least 2 arguments"
+        ExLisp.Condition.error(:program_error, "MEMBER-IF requires at least two arguments")
     end
   end
 
@@ -3561,7 +3561,7 @@ defmodule ExLisp.Builtins do
         ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
 
       _ ->
-        raise ArgumentError, "member-if-not requires at least 2 arguments"
+        ExLisp.Condition.error(:program_error, "MEMBER-IF-NOT requires at least two arguments")
     end
   end
 
@@ -3588,12 +3588,12 @@ defmodule ExLisp.Builtins do
     if (res and expected) or (not res and not expected) do
       list
     else
-      raise ArgumentError, "member-if requires a proper list, got dotted tail: #{inspect(tail)}"
+      ExLisp.Condition.error(:type_error, datum: tail, expected_type: :list)
     end
   end
 
   defp find_member_if_rec(_pred, other, _key_fn, _expected) do
-    raise ArgumentError, "member-if requires a proper list, got: #{inspect(other)}"
+    ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
   end
 
   defp alist_key(entry) do
@@ -3857,7 +3857,7 @@ defmodule ExLisp.Builtins do
     case args do
       [list] when is_list(list) -> copy_list_cells(list)
       [other] -> other
-      _ -> raise ArgumentError, "copy-list requires 1 argument"
+      _ -> ExLisp.Condition.error(:program_error, "COPY-LIST requires one argument")
     end
   end
 
@@ -3936,7 +3936,7 @@ defmodule ExLisp.Builtins do
         tree_equal_rec(tree1, tree2, test_fn) |> lisp_bool()
 
       _ ->
-        raise ArgumentError, "tree-equal requires at least 2 arguments"
+        ExLisp.Condition.error(:program_error, "TREE-EQUAL requires at least two arguments")
     end
   end
 
@@ -3970,7 +3970,7 @@ defmodule ExLisp.Builtins do
   def copy_tree(args) when is_list(args) do
     case args do
       [tree] -> do_copy_tree(tree)
-      _ -> raise ArgumentError, "copy-tree requires 1 argument"
+      _ -> ExLisp.Condition.error(:program_error, "COPY-TREE requires one argument")
     end
   end
 
