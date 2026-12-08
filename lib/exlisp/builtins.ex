@@ -3098,35 +3098,52 @@ defmodule ExLisp.Builtins do
   def nthcdr(args) when is_list(args) do
     case args do
       [n, list] when is_integer(n) and n >= 0 ->
-        do_nthcdr(n, list)
+        if n == 0 do
+          list
+        else
+          do_nthcdr(n, list)
+        end
 
       [n, _list] when is_integer(n) and n < 0 ->
-        raise ArgumentError, "nthcdr index cannot be negative"
+        ExLisp.Condition.error(:type_error, datum: n, expected_type: [:integer, 0])
 
       [n, _list] ->
-        raise ArgumentError, "nthcdr requires a non-negative integer index, got: #{inspect(n)}"
+        ExLisp.Condition.error(:type_error, datum: n, expected_type: [:integer, 0])
 
       _ ->
-        raise ArgumentError, "nthcdr requires 2 arguments"
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "NTHCDR requires two arguments"
+        )
     end
+  end
+
+  def nthcdr(_arg) do
+    ExLisp.Condition.error(
+      :program_error,
+      format_control: "NTHCDR requires two arguments"
+    )
   end
 
   def nthcdr(n, list) when is_integer(n) and n >= 0, do: do_nthcdr(n, list)
 
   def nthcdr(n, _list) when is_integer(n) and n < 0,
-    do: raise(ArgumentError, "nthcdr index cannot be negative")
+    do: ExLisp.Condition.error(:type_error, datum: n, expected_type: [:integer, 0])
 
   def nthcdr(n, _list),
-    do: raise(ArgumentError, "nthcdr requires a non-negative integer index, got: #{inspect(n)}")
+    do: ExLisp.Condition.error(:type_error, datum: n, expected_type: [:integer, 0])
 
   defp do_nthcdr(0, list), do: list
   defp do_nthcdr(n, [_, :., tail]) when n > 0, do: do_nthcdr(n - 1, tail)
   defp do_nthcdr(n, [_ | tail]) when n > 0 and is_list(tail), do: do_nthcdr(n - 1, tail)
   defp do_nthcdr(1, [_ | tail]), do: tail
-  defp do_nthcdr(n, [_ | _]) when n > 1, do: raise(ArgumentError, "dotted tail in nthcdr")
+
+  defp do_nthcdr(n, list) when n > 1 and is_list(list) do
+    ExLisp.Condition.error(:type_error, datum: list, expected_type: :list)
+  end
 
   defp do_nthcdr(n, other) when n > 0 and other not in [nil, []],
-    do: raise(ArgumentError, "expected list in nthcdr, got: #{inspect(other)}")
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
 
   defp do_nthcdr(_n, _other), do: nil
 
@@ -3484,10 +3501,11 @@ defmodule ExLisp.Builtins do
   def assoc_if(args) when is_list(args) do
     case args do
       [predicate, alist | rest_opts] when is_list(alist) or alist == nil ->
+        alist = ensure_list_arg(alist)
         opts = parse_lisp_keywords(rest_opts, [:key])
         key_fn = Keyword.get(opts, :key, nil)
 
-        Enum.find(alist || [], fn
+        Enum.find(alist, fn
           entry when is_list(entry) and entry != [] ->
             k = alist_key(entry)
             k_val = if key_fn, do: invoke_fn(key_fn, [k]), else: k
@@ -3502,15 +3520,14 @@ defmodule ExLisp.Builtins do
             false
 
           other ->
-            raise ArgumentError, "elements of alist must be cons or nil, got: #{inspect(other)}"
+            ExLisp.Condition.error(:type_error, datum: other, expected_type: :cons)
         end)
 
       [_, other | _] ->
-        raise ArgumentError,
-              "assoc-if requires a list or nil as second argument, got: #{inspect(other)}"
+        ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
 
       _ ->
-        raise ArgumentError, "assoc-if requires at least 2 arguments"
+        ExLisp.Condition.error(:program_error, "ASSOC-IF requires at least two arguments")
     end
   end
 
@@ -3519,10 +3536,11 @@ defmodule ExLisp.Builtins do
   def assoc_if_not(args) when is_list(args) do
     case args do
       [predicate, alist | rest_opts] when is_list(alist) or alist == nil ->
+        alist = ensure_list_arg(alist)
         opts = parse_lisp_keywords(rest_opts, [:key])
         key_fn = Keyword.get(opts, :key, nil)
 
-        Enum.find(alist || [], fn
+        Enum.find(alist, fn
           entry when is_list(entry) and entry != [] ->
             k = alist_key(entry)
             k_val = if key_fn, do: invoke_fn(key_fn, [k]), else: k
@@ -3537,15 +3555,14 @@ defmodule ExLisp.Builtins do
             false
 
           other ->
-            raise ArgumentError, "elements of alist must be cons or nil, got: #{inspect(other)}"
+            ExLisp.Condition.error(:type_error, datum: other, expected_type: :cons)
         end)
 
       [_, other | _] ->
-        raise ArgumentError,
-              "assoc-if-not requires a list or nil as second argument, got: #{inspect(other)}"
+        ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
 
       _ ->
-        raise ArgumentError, "assoc-if-not requires at least 2 arguments"
+        ExLisp.Condition.error(:program_error, "ASSOC-IF-NOT requires at least two arguments")
     end
   end
 
@@ -4979,10 +4996,15 @@ defmodule ExLisp.Builtins do
   def map_into(args) when is_list(args) do
     case args do
       [res_seq, fn_arg | sequences] ->
+        unless ExLisp.Type.typep(res_seq, :sequence) do
+          ExLisp.Condition.error(:type_error, datum: res_seq, expected_type: :sequence)
+        end
+
         res_len =
           case res_seq do
             {:array, dims, _} -> hd(dims)
-            _ -> length(res_seq)
+            bin when is_binary(bin) -> String.length(bin)
+            other -> length(other)
           end
 
         seq_lists = Enum.map(sequences, &seq_to_list/1)
@@ -5026,12 +5048,24 @@ defmodule ExLisp.Builtins do
             result = new_elements ++ Enum.drop(res_seq, Kernel.length(new_elements))
             ExLisp.MutableCons.replace(res_seq, result)
 
+          is_binary(res_seq) ->
+            result =
+              list_to_string_compat(
+                new_elements ++
+                  Enum.drop(String.to_charlist(res_seq), Kernel.length(new_elements))
+              )
+
+            ExLisp.MutableString.replace(res_seq, result)
+
           true ->
             res_seq
         end
 
       _ ->
-        raise ArgumentError, "map-into requires result-sequence and function"
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "MAP-INTO requires a result sequence and function"
+        )
     end
   end
 
@@ -10554,7 +10588,7 @@ defmodule ExLisp.Builtins do
   end
 
   def fdefinition(sym) do
-    norm = normalize_sym_prop(sym)
+    norm = normalize_function_name(sym)
 
     cond do
       ExLisp.Env.has_fun?(norm) ->
@@ -10567,7 +10601,7 @@ defmodule ExLisp.Builtins do
         ExLisp.Closure.new(fn _args -> nil end, norm)
 
       true ->
-        ExLisp.Env.get_fun(norm)
+        ExLisp.Condition.error(:undefined_function, name: sym)
     end
   end
 
@@ -10580,7 +10614,7 @@ defmodule ExLisp.Builtins do
   def set_fdefinition(sym, fun), do: set_symbol_function(sym, fun)
 
   def fmakunbound(sym) do
-    norm = normalize_sym_prop(sym)
+    norm = normalize_function_name(sym)
     ExLisp.Env.delete_fun(norm)
     ExLisp.Env.delete_macro(norm)
     sym
