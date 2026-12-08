@@ -252,6 +252,11 @@ defmodule ExLisp.Builtins do
                        :provide,
                        :require,
                        :parse_integer,
+                       :read_from_string,
+                       :open,
+                       :write_sequence,
+                       :write_string,
+                       :write_line,
                        :make_string,
                        :make_string_output_stream,
                        :make_broadcast_stream,
@@ -1893,11 +1898,16 @@ defmodule ExLisp.Builtins do
          :erts_debug.same(ExLisp.MutableCons.resolve(x), ExLisp.MutableCons.resolve(y)))
       |> lisp_bool()
 
+  def eq(x, y) when is_binary(x) and is_binary(y) do
+    :erts_debug.same(ExLisp.MutableString.resolve(x), ExLisp.MutableString.resolve(y))
+    |> lisp_bool()
+  end
+
   def eq(x, y), do: :erts_debug.same(x, y) |> lisp_bool()
   def eqt(x, y), do: eq(x, y)
 
   def eql(x, y) when x in [nil, [], nil] and y in [nil, [], nil], do: :t
-  def eql(x, y) when is_binary(x) and is_binary(y), do: :erts_debug.same(x, y) |> lisp_bool()
+  def eql(x, y) when is_binary(x) and is_binary(y), do: eq(x, y)
   def eql({:__keyword__, value}, other), do: eql(value, other)
   def eql(other, {:__keyword__, value}), do: eql(other, value)
 
@@ -1925,7 +1935,6 @@ defmodule ExLisp.Builtins do
     (eql(r1, r2) == :t and eql(i1, i2) == :t) |> lisp_bool()
   end
 
-  def eql(x, y) when is_list(x) and is_list(y), do: eq(x, y)
   def eql(x, y), do: (:erts_debug.same(x, y) or x === y) |> lisp_bool()
   def eqlt(x, y), do: eql(x, y)
 
@@ -6195,7 +6204,7 @@ defmodule ExLisp.Builtins do
 
         cond do
           is_binary(seq1) ->
-            list_to_string_compat(res)
+            ExLisp.MutableString.replace(seq1, list_to_string_compat(res))
 
           is_list(seq1) ->
             ExLisp.MutableCons.replace(seq1, res)
@@ -6210,7 +6219,10 @@ defmodule ExLisp.Builtins do
         end
 
       _ ->
-        []
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "REPLACE requires two sequences"
+        )
     end
   end
 
@@ -6857,10 +6869,13 @@ defmodule ExLisp.Builtins do
 
       [s | _] when is_binary(s) ->
         transformed = string_upcase(args)
-        if transformed == s, do: s, else: transformed
+        ExLisp.MutableString.replace(s, transformed)
 
       _ ->
-        raise ArgumentError, "nstring-upcase requires at least 1 argument"
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "NSTRING-UPCASE requires a string"
+        )
     end
   end
 
@@ -6885,10 +6900,13 @@ defmodule ExLisp.Builtins do
 
       [s | _] when is_binary(s) ->
         transformed = string_downcase(args)
-        if transformed == s, do: s, else: transformed
+        ExLisp.MutableString.replace(s, transformed)
 
       _ ->
-        raise ArgumentError, "nstring-downcase requires at least 1 argument"
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "NSTRING-DOWNCASE requires a string"
+        )
     end
   end
 
@@ -6925,10 +6943,13 @@ defmodule ExLisp.Builtins do
 
       [s | _] when is_binary(s) ->
         transformed = string_capitalize(args)
-        if transformed == s, do: s, else: transformed
+        ExLisp.MutableString.replace(s, transformed)
 
       _ ->
-        raise ArgumentError, "nstring-capitalize requires at least 1 argument"
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "NSTRING-CAPITALIZE requires a string"
+        )
     end
   end
 
@@ -10860,7 +10881,7 @@ defmodule ExLisp.Builtins do
     case args do
       [str | rest] ->
         str_val = to_string_val(str)
-        opts = parse_lisp_keywords(rest)
+        opts = parse_lisp_keywords(rest, [:start, :end, :radix, :junk_allowed])
         start_idx = Keyword.get(opts, :start, 0)
         end_idx = Keyword.get(opts, :end, nil)
         radix = Keyword.get(opts, :radix, 10)
@@ -10870,9 +10891,11 @@ defmodule ExLisp.Builtins do
 
         do_parse_integer(str_val, start_idx, end_idx, radix, junk_allowed)
 
-      str ->
-        str_val = to_string_val(str)
-        do_parse_integer(str_val, 0, nil, 10, false)
+      [] ->
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "PARSE-INTEGER requires at least 1 argument"
+        )
     end
   end
 
@@ -10886,7 +10909,10 @@ defmodule ExLisp.Builtins do
     e = if is_integer(end_idx) and end_idx <= str_len, do: end_idx, else: str_len
 
     if s > e or s > str_len do
-      raise ArgumentError, "invalid bounding index: start=#{s}, end=#{e}"
+      ExLisp.Condition.error(
+        :parse_error,
+        format_control: "invalid bounding index: start=#{s}, end=#{e}"
+      )
     end
 
     target_chars =
@@ -10902,7 +10928,7 @@ defmodule ExLisp.Builtins do
         if junk_allowed do
           [:_values_, [nil, current_offset]]
         else
-          raise ArgumentError, "parse-integer: no digits found"
+          ExLisp.Condition.error(:parse_error, format_control: "parse-integer: no digits found")
         end
 
       [first_char | rest_after_sign] when first_char in [?+, ?-] ->
@@ -10914,7 +10940,10 @@ defmodule ExLisp.Builtins do
           if junk_allowed do
             [:_values_, [nil, current_offset]]
           else
-            raise ArgumentError, "parse-integer: no digits after sign"
+            ExLisp.Condition.error(
+              :parse_error,
+              format_control: "parse-integer: no digits after sign"
+            )
           end
         else
           int_val = Integer.undigits(digits, radix) * sign
@@ -10926,7 +10955,10 @@ defmodule ExLisp.Builtins do
             {trailing_rest, _trailing_ws_count} = skip_leading_ws(rest_after_digits, 0)
 
             if trailing_rest != [] do
-              raise ArgumentError, "parse-integer: junk found in string"
+              ExLisp.Condition.error(
+                :parse_error,
+                format_control: "parse-integer: junk found in string"
+              )
             else
               [:_values_, [int_val, e]]
             end
@@ -10940,7 +10972,7 @@ defmodule ExLisp.Builtins do
           if junk_allowed do
             [:_values_, [nil, current_offset]]
           else
-            raise ArgumentError, "parse-integer: no digits found"
+            ExLisp.Condition.error(:parse_error, format_control: "parse-integer: no digits found")
           end
         else
           int_val = Integer.undigits(digits, radix)
@@ -10952,7 +10984,10 @@ defmodule ExLisp.Builtins do
             {trailing_rest, _trailing_ws_count} = skip_leading_ws(rest_after_digits, 0)
 
             if trailing_rest != [] do
-              raise ArgumentError, "parse-integer: junk found in string"
+              ExLisp.Condition.error(
+                :parse_error,
+                format_control: "parse-integer: junk found in string"
+              )
             else
               [:_values_, [int_val, e]]
             end
@@ -12367,8 +12402,14 @@ defmodule ExLisp.Builtins do
 
   def open(args) when is_list(args) do
     case args do
-      [filespec | opts] -> ExLisp.Stream.open(filespec, opts)
-      filespec -> ExLisp.Stream.open(filespec, [])
+      [filespec | opts] ->
+        ExLisp.Stream.open(filespec, opts)
+
+      [] ->
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "OPEN requires a pathspec"
+        )
     end
   end
 
@@ -12577,8 +12618,14 @@ defmodule ExLisp.Builtins do
 
   def write_sequence(args) when is_list(args) do
     case args do
-      [seq, s | opts] -> ExLisp.Stream.write_sequence(seq, s, opts)
-      _ -> raise ArgumentError, "write-sequence requires at least 2 arguments"
+      [seq, s | opts] ->
+        ExLisp.Stream.write_sequence(seq, s, opts)
+
+      _ ->
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "WRITE-SEQUENCE requires at least 2 arguments"
+        )
     end
   end
 

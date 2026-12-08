@@ -450,7 +450,7 @@ defmodule ExLisp.Type do
   defp do_typep(val, :atom), do: not (is_list(val) and val != [] and hd(val) != :_values_)
 
   defp do_typep(val, :sequence) do
-    val == nil or is_list(val) or is_binary(val) or is_tuple(val) or
+    val == nil or (is_list(val) and proper_list?(val)) or is_binary(val) or is_tuple(val) or
       (is_map(val) and Map.get(val, :__struct__) in [ExLisp.Array, ExLisp.Vector])
   end
 
@@ -1452,4 +1452,8 @@ defmodule ExLisp.Type do
         :real
     end
   end
+
+  defp proper_list?([]), do: true
+  defp proper_list?([_ | tail]), do: is_nil(tail) or proper_list?(tail)
+  defp proper_list?(_), do: false
 end

@@ -498,4 +498,23 @@ defmodule ExLisp.CommonLispCompatibilityTest do
              (list *test-passed-count* *test-failed-count* *test-skipped-count*))
            """) == [1, 0, 0]
   end
+
+  test "destructive string operations preserve aliases" do
+    assert ExLisp.eval("""
+           (let ((text (copy-seq "abcdef")))
+             (list (eq (replace text "12") text)
+                   text
+                   (eq (nstring-upcase text) text)
+                   text))
+           """) == [:t, "12cdef", :t, "12CDEF"]
+  end
+
+  test "read-sequence mutates string destinations" do
+    assert ExLisp.eval("""
+           (let ((destination (copy-seq "     ")))
+             (with-input-from-string (input "abcde")
+               (list (read-sequence destination input :start 1)
+                     destination)))
+           """) == [5, " abcd"]
+  end
 end

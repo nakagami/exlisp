@@ -370,15 +370,32 @@ defmodule ExLisp.Stream do
   def open(filespec, opts \\ [])
 
   def open(filespec, opts) when is_list(opts) do
-    path_str = ExLisp.Pathname.namestring(filespec)
-    parsed_opts = ExLisp.Builtins.parse_lisp_keywords(opts)
+    pathname = ExLisp.Pathname.pathname(filespec)
+    path_str = ExLisp.Pathname.namestring(pathname)
+
+    parsed_opts =
+      ExLisp.Builtins.parse_lisp_keywords(opts, [
+        :direction,
+        :element_type,
+        :if_exists,
+        :if_does_not_exist,
+        :external_format
+      ])
 
     direction = Keyword.get(parsed_opts, :direction, :input)
     element_type = Keyword.get(parsed_opts, :element_type, :character)
     external_format = Keyword.get(parsed_opts, :external_format, :default)
 
     if_exists =
-      Keyword.get(parsed_opts, :if_exists, if(direction == :input, do: nil, else: :error))
+      Keyword.get(
+        parsed_opts,
+        :if_exists,
+        cond do
+          direction == :input -> nil
+          pathname.version == :newest -> :new_version
+          true -> :error
+        end
+      )
 
     if_does_not_exist =
       Keyword.get(
@@ -419,13 +436,16 @@ defmodule ExLisp.Stream do
             extra: %{path: path_str, external_format: external_format}
           }
 
+        if_does_not_exist == :error ->
+          file_open_error(filespec, "File does not exist: #{path_str}")
+
         true ->
           nil
       end
     else
       cond do
         file_exists and direction != :input and if_exists == :error ->
-          raise "File already exists: #{path_str}"
+          file_open_error(filespec, "File already exists: #{path_str}")
 
         file_exists and direction != :input and if_exists == nil ->
           nil
@@ -434,7 +454,10 @@ defmodule ExLisp.Stream do
           nil
 
         not file_exists and if_does_not_exist == :error ->
-          raise "File does not exist: #{path_str}"
+          file_open_error(filespec, "File does not exist: #{path_str}")
+
+        not file_exists and if_exists in [:overwrite, :append] ->
+          file_open_error(filespec, "File does not exist for #{if_exists}: #{path_str}")
 
         true ->
           if not file_exists, do: File.touch!(path_str)
@@ -483,7 +506,7 @@ defmodule ExLisp.Stream do
               if if_does_not_exist == nil do
                 nil
               else
-                raise "Error opening file #{path_str}: #{inspect(reason)}"
+                file_open_error(filespec, "Error opening file #{path_str}: #{inspect(reason)}")
               end
           end
       end
@@ -491,6 +514,14 @@ defmodule ExLisp.Stream do
   end
 
   def open(filespec, other), do: open(filespec, [other])
+
+  defp file_open_error(filespec, message) do
+    ExLisp.Condition.error(
+      :file_error,
+      pathname: ExLisp.Pathname.pathname(filespec),
+      format_control: message
+    )
+  end
 
   defp build_file_stream(pid, path_str, direction, element_type, external_format) do
     register_file_element_type(path_str, element_type)
@@ -566,7 +597,7 @@ defmodule ExLisp.Stream do
       text = if is_binary(string), do: string, else: ExLisp.Builtins.to_string_val(string)
       opt_list = if is_list(opts), do: opts, else: [opts]
       parsed_opts = ExLisp.Builtins.parse_lisp_keywords(opt_list)
-      start_idx = Keyword.get(parsed_opts, :start, 0) || 0
+      start_idx = Keyword.get(parsed_opts, :start, 0)
       end_idx = Keyword.get(parsed_opts, :end, nil)
 
       slice =
@@ -1165,7 +1196,7 @@ defmodule ExLisp.Stream do
 
     opt_list = if is_list(opts), do: opts, else: [opts]
     parsed_opts = ExLisp.Builtins.parse_lisp_keywords(opt_list, [:start, :end])
-    start_idx = Keyword.get(parsed_opts, :start, 0) || 0
+    start_idx = Keyword.get(parsed_opts, :start, 0)
     end_idx = Keyword.get(parsed_opts, :end, nil)
 
     total_len =
@@ -1210,8 +1241,15 @@ defmodule ExLisp.Stream do
         end
       end)
 
-    if is_list(original_sequence) do
-      ExLisp.MutableCons.replace(original_sequence, sequence)
+    cond do
+      is_list(original_sequence) ->
+        ExLisp.MutableCons.replace(original_sequence, sequence)
+
+      is_binary(original_sequence) ->
+        ExLisp.MutableString.replace(original_sequence, sequence)
+
+      true ->
+        :ok
     end
 
     curr_idx
@@ -1376,7 +1414,7 @@ defmodule ExLisp.Stream do
     s = resolve_output_stream(stream)
     opt_list = if is_list(opts), do: opts, else: [opts]
     parsed_opts = ExLisp.Builtins.parse_lisp_keywords(opt_list)
-    start_idx = Keyword.get(parsed_opts, :start, 0) || 0
+    start_idx = Keyword.get(parsed_opts, :start, 0)
     end_idx = Keyword.get(parsed_opts, :end, nil)
 
     sliced =
@@ -1406,14 +1444,21 @@ defmodule ExLisp.Stream do
   def write_sequence(sequence, stream, opts \\ []) do
     s = resolve_output_stream(stream)
     opt_list = if is_list(opts), do: opts, else: [opts]
-    parsed_opts = ExLisp.Builtins.parse_lisp_keywords(opt_list)
-    start_idx = Keyword.get(parsed_opts, :start, 0) || 0
+    parsed_opts = ExLisp.Builtins.parse_lisp_keywords(opt_list, [:start, :end])
+    start_idx = Keyword.get(parsed_opts, :start, 0)
     end_idx = Keyword.get(parsed_opts, :end, nil)
 
     elements =
       cond do
+        is_nil(sequence) ->
+          []
+
         is_list(sequence) ->
-          sequence
+          if proper_list?(sequence) do
+            sequence
+          else
+            ExLisp.Condition.error(:type_error, datum: sequence, expected_type: :sequence)
+          end
 
         match?({:array, [_], _}, sequence) ->
           len = ExLisp.Builtins.length(sequence)
@@ -1423,11 +1468,21 @@ defmodule ExLisp.Stream do
           String.to_charlist(sequence)
 
         true ->
-          []
+          ExLisp.Condition.error(:type_error, datum: sequence, expected_type: :sequence)
       end
 
     total_len = length(elements)
-    actual_end = if is_integer(end_idx), do: min(end_idx, total_len), else: total_len
+
+    unless is_integer(start_idx) and start_idx >= 0 and start_idx <= total_len do
+      ExLisp.Condition.error(:type_error, datum: start_idx, expected_type: :bounding_index)
+    end
+
+    unless is_nil(end_idx) or
+             (is_integer(end_idx) and end_idx >= start_idx and end_idx <= total_len) do
+      ExLisp.Condition.error(:type_error, datum: end_idx, expected_type: :bounding_index)
+    end
+
+    actual_end = if is_integer(end_idx), do: end_idx, else: total_len
     sub_elements = Enum.slice(elements, start_idx, max(0, actual_end - start_idx))
     binary_output = binary_element_type?(stream_element_type(s))
 
@@ -1786,5 +1841,11 @@ defmodule ExLisp.Stream do
     arr
   end
 
-  defp set_sequence_elt(_seq, _index, _val), do: :ok
+  defp set_sequence_elt(sequence, index, val) when is_binary(sequence) do
+    <<prefix::binary-size(^index), _old::utf8, suffix::binary>> = sequence
+    char = ExLisp.Builtins.char_code(val)
+    prefix <> <<char::utf8>> <> suffix
+  end
+
+  defp set_sequence_elt(seq, _index, _val), do: seq
 end

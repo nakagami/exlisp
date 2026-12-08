@@ -191,7 +191,9 @@ defmodule ExLisp.Evaluator do
           end
       end
 
-    ExLisp.MutableCons.resolve_cell(value)
+    value
+    |> ExLisp.MutableCons.resolve_cell()
+    |> ExLisp.MutableString.resolve()
   end
 
   defp keyword_symbol?(sym) when is_atom(sym) do

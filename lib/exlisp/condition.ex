@@ -172,7 +172,14 @@ defmodule ExLisp.Condition do
           define_condition(norm_type, [:error], [])
         end
 
-        ExLisp.CLOS.make_instance(norm_type, flat_args)
+        initargs =
+          if ExLisp.CLOS.subclassp(norm_type, :type_error) == :t do
+            preserve_type_error_datum(flat_args)
+          else
+            flat_args
+          end
+
+        ExLisp.CLOS.make_instance(norm_type, initargs)
 
       true ->
         ExLisp.CLOS.make_instance(:simple_error, flat_args)
@@ -897,7 +904,16 @@ defmodule ExLisp.Condition do
 
   # --- Standard Condition Accessors ---
 
-  def type_error_datum(cond_obj), do: get_condition_slot(cond_obj, :datum)
+  def type_error_datum(cond_obj) do
+    case get_condition_slot(cond_obj, :datum) do
+      {:exlisp_condition_value, ref} ->
+        Process.get({:exlisp_condition_value, ref})
+
+      datum ->
+        datum
+    end
+  end
+
   def type_error_expected_type(cond_obj), do: get_condition_slot(cond_obj, :expected_type)
   def cell_error_name(cond_obj), do: get_condition_slot(cond_obj, :name)
   def unbound_variable_name(cond_obj), do: cell_error_name(cond_obj)
@@ -911,6 +927,18 @@ defmodule ExLisp.Condition do
 
   def simple_condition_format_arguments(cond_obj),
     do: get_condition_slot(cond_obj, :format_arguments)
+
+  defp preserve_type_error_datum(initargs) do
+    Enum.map(initargs, fn
+      {:datum, datum} ->
+        ref = make_ref()
+        Process.put({:exlisp_condition_value, ref}, datum)
+        {:datum, {:exlisp_condition_value, ref}}
+
+      other ->
+        other
+    end)
+  end
 
   def get_slot(cond_obj, slot_name), do: get_condition_slot(cond_obj, slot_name)
 
