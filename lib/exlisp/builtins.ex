@@ -701,11 +701,13 @@ defmodule ExLisp.Builtins do
       :numerator ->
         case args do
           [x] -> numerator(x)
+          _ -> ExLisp.Condition.error(:program_error, "NUMERATOR requires one argument")
         end
 
       :denominator ->
         case args do
           [x] -> denominator(x)
+          _ -> ExLisp.Condition.error(:program_error, "DENOMINATOR requires one argument")
         end
 
       :rational ->
@@ -1394,6 +1396,9 @@ defmodule ExLisp.Builtins do
     if float(simple, value) == value, do: simple, else: rational(value)
   end
 
+  def rationalize(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :real)
+
   defp decimal_rational(value) when value == 0.0, do: 0
 
   defp decimal_rational(value) do
@@ -1445,6 +1450,7 @@ defmodule ExLisp.Builtins do
   def sqrt(%ExLisp.Ratio{} = x), do: :math.sqrt(ExLisp.Ratio.to_float(x))
   def sqrt(x) when is_number(x) and x >= 0, do: :math.sqrt(x * 1.0)
   def sqrt(x) when is_number(x), do: {:complex, 0.0, :math.sqrt(-x * 1.0)}
+  def sqrt(other), do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :number)
 
   def exp({:complex, real, imag}) do
     scale = :math.exp(number_to_float(real))
@@ -1606,6 +1612,7 @@ defmodule ExLisp.Builtins do
 
   def sin(x) when is_number(x), do: :math.sin(x)
   def sin(%ExLisp.Ratio{} = x), do: :math.sin(ExLisp.Ratio.to_float(x))
+  def sin(other), do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :number)
 
   def cos({:complex, real, imag}) do
     real = number_to_float(real)
@@ -1615,9 +1622,12 @@ defmodule ExLisp.Builtins do
 
   def cos(x) when is_number(x), do: :math.cos(x)
   def cos(%ExLisp.Ratio{} = x), do: :math.cos(ExLisp.Ratio.to_float(x))
+  def cos(other), do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :number)
+
   def tan({:complex, _, _} = value), do: divide_two(sin(value), cos(value))
   def tan(x) when is_number(x), do: :math.tan(x)
   def tan(%ExLisp.Ratio{} = x), do: :math.tan(ExLisp.Ratio.to_float(x))
+  def tan(other), do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :number)
 
   def asin({:complex, _, _} = value),
     do:
@@ -1631,6 +1641,7 @@ defmodule ExLisp.Builtins do
   def asin(x) when is_number(x) and x >= -1 and x <= 1, do: :math.asin(x)
   def asin(x) when is_number(x), do: asin({:complex, x * 1.0, 0.0})
   def asin(%ExLisp.Ratio{} = x), do: asin(ExLisp.Ratio.to_float(x))
+  def asin(other), do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :number)
 
   def acos({:complex, _, _} = value),
     do:
@@ -1644,6 +1655,7 @@ defmodule ExLisp.Builtins do
   def acos(x) when is_number(x) and x >= -1 and x <= 1, do: :math.acos(x)
   def acos(x) when is_number(x), do: acos({:complex, x * 1.0, 0.0})
   def acos(%ExLisp.Ratio{} = x), do: acos(ExLisp.Ratio.to_float(x))
+  def acos(other), do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :number)
 
   def atan({:complex, _, _} = value) do
     mul_two(
@@ -1680,6 +1692,7 @@ defmodule ExLisp.Builtins do
 
   def sinh(x) when is_number(x), do: :math.sinh(x)
   def sinh(%ExLisp.Ratio{} = x), do: :math.sinh(ExLisp.Ratio.to_float(x))
+  def sinh(other), do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :number)
 
   def cosh({:complex, real, imag}) do
     real = number_to_float(real)
@@ -1689,15 +1702,19 @@ defmodule ExLisp.Builtins do
 
   def cosh(x) when is_number(x), do: :math.cosh(x)
   def cosh(%ExLisp.Ratio{} = x), do: :math.cosh(ExLisp.Ratio.to_float(x))
+  def cosh(other), do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :number)
+
   def tanh({:complex, _, _} = value), do: divide_two(sinh(value), cosh(value))
   def tanh(x) when is_number(x), do: :math.tanh(x)
   def tanh(%ExLisp.Ratio{} = x), do: :math.tanh(ExLisp.Ratio.to_float(x))
+  def tanh(other), do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :number)
 
   def asinh({:complex, _, _} = value),
     do: log(add_two(value, sqrt(add_two(mul_two(value, value), 1))))
 
   def asinh(x) when is_number(x), do: :math.asinh(x)
   def asinh(%ExLisp.Ratio{} = x), do: :math.asinh(ExLisp.Ratio.to_float(x))
+  def asinh(other), do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :number)
 
   def acosh({:complex, _, _} = value),
     do: log(add_two(value, mul_two(sqrt(sub_two(value, 1)), sqrt(add_two(value, 1)))))
@@ -1705,6 +1722,7 @@ defmodule ExLisp.Builtins do
   def acosh(x) when is_number(x) and x >= 1, do: :math.acosh(x)
   def acosh(x) when is_number(x), do: acosh({:complex, x * 1.0, 0.0})
   def acosh(%ExLisp.Ratio{} = x), do: acosh(ExLisp.Ratio.to_float(x))
+  def acosh(other), do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :number)
 
   def atanh({:complex, _, _} = value),
     do: mul_two(0.5, sub_two(log(add_two(1, value)), log(sub_two(1, value))))
@@ -1712,6 +1730,7 @@ defmodule ExLisp.Builtins do
   def atanh(x) when is_number(x) and x > -1 and x < 1, do: :math.atanh(x)
   def atanh(x) when is_number(x), do: atanh({:complex, x * 1.0, 0.0})
   def atanh(%ExLisp.Ratio{} = x), do: atanh(ExLisp.Ratio.to_float(x))
+  def atanh(other), do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :number)
 
   def cis(x) when is_number(x), do: {:complex, :math.cos(x), :math.sin(x)}
   def cis([x]), do: cis(unwrap_mv_primary(x))
@@ -1732,22 +1751,25 @@ defmodule ExLisp.Builtins do
   end
 
   def phase([x]), do: phase(unwrap_mv_primary(x))
+  def phase(other), do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :number)
 
   def gcd([]), do: 0
-  def gcd([x]), do: Kernel.abs(unwrap_mv_primary(x))
+  def gcd([x]), do: x |> unwrap_mv_primary() |> require_integer!() |> Kernel.abs()
 
   def gcd(args) when is_list(args) do
     args
     |> Enum.map(&unwrap_mv_primary/1)
+    |> Enum.map(&require_integer!/1)
     |> Enum.reduce(0, &Integer.gcd/2)
   end
 
   def lcm([]), do: 1
-  def lcm([x]), do: Kernel.abs(unwrap_mv_primary(x))
+  def lcm([x]), do: x |> unwrap_mv_primary() |> require_integer!() |> Kernel.abs()
 
   def lcm(args) when is_list(args) do
     args
     |> Enum.map(&unwrap_mv_primary/1)
+    |> Enum.map(&require_integer!/1)
     |> Enum.reduce(1, fn a, b ->
       if a == 0 or b == 0, do: 0, else: Kernel.div(Kernel.abs(a * b), Integer.gcd(a, b))
     end)
@@ -1780,12 +1802,18 @@ defmodule ExLisp.Builtins do
   def realpart(r) when is_number(r), do: r
   def realpart(%ExLisp.Ratio{} = r), do: r
   def realpart([x]), do: realpart(x)
-  def realpart(_), do: 0
+
+  def realpart(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :number)
 
   def imagpart({:complex, _r, i}), do: i
   def imagpart(r) when is_float(r), do: if(negative_float?(r), do: -0.0, else: 0.0)
+  def imagpart(r) when is_integer(r), do: 0
+  def imagpart(%ExLisp.Ratio{}), do: 0
   def imagpart([x]), do: imagpart(x)
-  def imagpart(_), do: 0
+
+  def imagpart(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :number)
 
   # --- Numeric comparison helpers ---
 
@@ -2467,8 +2495,14 @@ defmodule ExLisp.Builtins do
   def numerator(%ExLisp.Ratio{numerator: n}), do: n
   def numerator(x) when is_integer(x), do: x
 
+  def numerator(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :rational)
+
   def denominator(%ExLisp.Ratio{denominator: d}), do: d
   def denominator(x) when is_integer(x), do: 1
+
+  def denominator(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :rational)
 
   def rational(%ExLisp.Ratio{} = r), do: r
   def rational(x) when is_integer(x), do: x
@@ -2588,24 +2622,25 @@ defmodule ExLisp.Builtins do
   def zerop(%ExLisp.Ratio{numerator: 0}), do: :t
   def zerop(%ExLisp.Ratio{}), do: nil
   def zerop(x) when is_number(x), do: (x == 0) |> lisp_bool()
+  def zerop(other), do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :number)
 
   def plusp([:_values_ | _] = v), do: plusp(unwrap_mv_primary(v))
   def plusp(%ExLisp.Ratio{numerator: n}), do: (n > 0) |> lisp_bool()
   def plusp(x) when is_number(x), do: (x > 0) |> lisp_bool()
-  def plusp(_), do: nil
+  def plusp(other), do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :real)
 
   def minusp([:_values_ | _] = v), do: minusp(unwrap_mv_primary(v))
   def minusp(%ExLisp.Ratio{numerator: n}), do: (n < 0) |> lisp_bool()
   def minusp(x) when is_number(x), do: (x < 0) |> lisp_bool()
-  def minusp(_), do: nil
+  def minusp(other), do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :real)
 
   def evenp([:_values_ | _] = v), do: evenp(unwrap_mv_primary(v))
   def evenp(x) when is_integer(x), do: (Kernel.rem(x, 2) == 0) |> lisp_bool()
-  def evenp(_), do: nil
+  def evenp(other), do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :integer)
 
   def oddp([:_values_ | _] = v), do: oddp(unwrap_mv_primary(v))
   def oddp(x) when is_integer(x), do: (Kernel.rem(x, 2) != 0) |> lisp_bool()
-  def oddp(_), do: nil
+  def oddp(other), do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :integer)
 
   def boundp([sym]), do: boundp(sym)
   def boundp(:t), do: :t
@@ -6973,6 +7008,20 @@ defmodule ExLisp.Builtins do
     end
   end
 
+  defp invoke_subst_predicate(predicate, node) do
+    invoke =
+      fn -> {:ok, truthy?(invoke_fn(predicate, [node]))} end
+
+    if is_list(node) do
+      ExLisp.Condition.run_handler_case(
+        invoke,
+        [{:type_error, fn _condition -> :type_error end}]
+      )
+    else
+      invoke.()
+    end
+  end
+
   def subst(args) when is_list(args) do
     case args do
       [new_val, old_val, tree | rest_opts] ->
@@ -7010,7 +7059,11 @@ defmodule ExLisp.Builtins do
 
         match_fn = fn node ->
           node_key = if key_fn, do: invoke_fn(key_fn, [node]), else: node
-          truthy?(invoke_fn(predicate, [node_key]))
+
+          case invoke_subst_predicate(predicate, node_key) do
+            {:ok, result} -> result
+            :type_error -> false
+          end
         end
 
         subst_tree(tree, match_fn, new_val)
@@ -7032,7 +7085,11 @@ defmodule ExLisp.Builtins do
 
         match_fn = fn node ->
           node_key = if key_fn, do: invoke_fn(key_fn, [node]), else: node
-          not truthy?(invoke_fn(predicate, [node_key]))
+
+          case invoke_subst_predicate(predicate, node_key) do
+            {:ok, result} -> not result
+            :type_error -> false
+          end
         end
 
         subst_tree(tree, match_fn, new_val)
@@ -11332,6 +11389,9 @@ defmodule ExLisp.Builtins do
     integer_length(bnot(n))
   end
 
+  def integer_length(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :integer)
+
   defp byte_len_bits(b) when b >= 128, do: 8
   defp byte_len_bits(b) when b >= 64, do: 7
   defp byte_len_bits(b) when b >= 32, do: 6
@@ -11349,6 +11409,9 @@ defmodule ExLisp.Builtins do
       do_isqrt(n, n)
     end
   end
+
+  def isqrt(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: [:integer, 0])
 
   defp do_isqrt(n, x0) do
     x1 = div(x0 + div(n, x0), 2)
@@ -11723,6 +11786,14 @@ defmodule ExLisp.Builtins do
 
   def logtest(integer1, integer2) when is_integer(integer1) and is_integer(integer2) do
     if band(integer1, integer2) != 0, do: :t, else: nil
+  end
+
+  def logtest(integer1, integer2) do
+    ExLisp.Condition.error(
+      :type_error,
+      datum: if(is_integer(integer1), do: integer2, else: integer1),
+      expected_type: :integer
+    )
   end
 
   def parse_integer(args) when is_list(args) do
