@@ -1998,7 +1998,7 @@ defmodule ExLisp.Builtins do
     (eql(r1, r2) == :t and eql(i1, i2) == :t) |> lisp_bool()
   end
 
-  def eql(x, y), do: (:erts_debug.same(x, y) or x === y) |> lisp_bool()
+  def eql(x, y), do: :erts_debug.same(x, y) |> lisp_bool()
   def eqlt(x, y), do: eql(x, y)
 
   def case_eql(x, y) when is_list(x) and is_list(y), do: equal(x, y)
@@ -3943,16 +3943,8 @@ defmodule ExLisp.Builtins do
             true -> :eql
           end
 
-        if not (is_list(list1) or list1 == nil) do
-          raise ArgumentError, "union requires a proper list, got: #{inspect(list1)}"
-        end
-
-        if not (is_list(list2) or list2 == nil) do
-          raise ArgumentError, "union requires a proper list, got: #{inspect(list2)}"
-        end
-
-        l1 = if is_list(list1), do: list1, else: []
-        l2 = if is_list(list2), do: list2, else: []
+        l1 = ensure_list_arg(list1)
+        l2 = ensure_list_arg(list2)
 
         if key_fn == nil and test_fn == :eql and Enum.all?(l1, &eql_hashable?/1) and
              Enum.all?(l2, &eql_hashable?/1) do
@@ -3976,7 +3968,10 @@ defmodule ExLisp.Builtins do
         end
 
       _ ->
-        raise ArgumentError, "union requires at least 2 arguments"
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "UNION requires at least two arguments"
+        )
     end
   end
 
@@ -3997,8 +3992,8 @@ defmodule ExLisp.Builtins do
             true -> :eql
           end
 
-        l1 = if is_list(list1), do: list1, else: []
-        l2 = if is_list(list2), do: list2, else: []
+        l1 = ensure_list_arg(list1)
+        l2 = ensure_list_arg(list2)
 
         if key_fn == nil and test_fn == :eql and Enum.all?(l1, &eql_hashable?/1) and
              Enum.all?(l2, &eql_hashable?/1) do
@@ -4016,7 +4011,10 @@ defmodule ExLisp.Builtins do
         end
 
       _ ->
-        raise ArgumentError, "intersection requires at least 2 arguments"
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "INTERSECTION requires at least two arguments"
+        )
     end
   end
 
@@ -4133,8 +4131,8 @@ defmodule ExLisp.Builtins do
             true -> :eql
           end
 
-        l1 = if is_list(list1), do: list1, else: []
-        l2 = if is_list(list2), do: list2, else: []
+        l1 = ensure_list_arg(list1)
+        l2 = ensure_list_arg(list2)
 
         if key_fn == nil and test_fn == :eql and Enum.all?(l1, &eql_hashable?/1) and
              Enum.all?(l2, &eql_hashable?/1) do
@@ -4153,7 +4151,10 @@ defmodule ExLisp.Builtins do
         |> lisp_bool()
 
       _ ->
-        raise ArgumentError, "subsetp requires at least 2 arguments"
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "SUBSETP requires at least two arguments"
+        )
     end
   end
 
@@ -5925,7 +5926,10 @@ defmodule ExLisp.Builtins do
         end
 
       _ ->
-        []
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "REMOVE-DUPLICATES requires a sequence"
+        )
     end
   end
 
