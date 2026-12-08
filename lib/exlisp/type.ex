@@ -445,7 +445,7 @@ defmodule ExLisp.Type do
   defp do_typep(%ExLisp.Stream{type: :echo}, :echo_stream), do: true
   defp do_typep(_val, :echo_stream), do: false
 
-  defp do_typep(val, :list), do: is_list(val) or val == nil
+  defp do_typep(val, :list), do: val == nil or (is_list(val) and proper_list?(val))
   defp do_typep(val, :cons), do: is_list(val) and val != [] and hd(val) != :_values_
   defp do_typep(val, :atom), do: not (is_list(val) and val != [] and hd(val) != :_values_)
 

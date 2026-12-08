@@ -3750,10 +3750,13 @@ defmodule ExLisp.Builtins do
         ldiff(list, sublist)
 
       [other, _sublist] ->
-        raise ArgumentError, "ldiff requires a list as first argument, got: #{inspect(other)}"
+        ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
 
       _ ->
-        raise ArgumentError, "ldiff requires 2 arguments"
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "LDIFF requires two arguments"
+        )
     end
   end
 
@@ -3762,7 +3765,7 @@ defmodule ExLisp.Builtins do
   end
 
   def ldiff(other, _sublist) do
-    raise ArgumentError, "ldiff requires a list as first argument, got: #{inspect(other)}"
+    ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
   end
 
   defp do_ldiff(curr, object, acc) do
@@ -4084,21 +4087,29 @@ defmodule ExLisp.Builtins do
 
   def pairlis(args) when is_list(args) do
     case args do
-      [keys, values] -> pairlis(keys, values, [])
-      [keys, values, alist] -> pairlis(keys, values, alist)
-      _ -> raise ArgumentError, "pairlis requires 2 or 3 arguments"
+      [keys, values] ->
+        pairlis(keys, values, [])
+
+      [keys, values, alist] ->
+        pairlis(keys, values, alist)
+
+      _ ->
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "PAIRLIS requires two or three arguments"
+        )
     end
   end
 
   def pairlis(keys, values, alist) do
-    k_list = if is_list(keys), do: keys, else: []
-    v_list = if is_list(values), do: values, else: []
+    k_list = ensure_list_arg(keys)
+    v_list = ensure_list_arg(values)
 
     if length(k_list) != length(v_list) do
       raise ArgumentError, "pairlis keys and values must have the same length"
     end
 
-    base_alist = if alist in [nil, []], do: [], else: alist
+    base_alist = ensure_list_arg(alist)
 
     Enum.zip(k_list, v_list)
     |> Enum.reverse()
@@ -4221,7 +4232,10 @@ defmodule ExLisp.Builtins do
         do_maplist_rec(fn_val, list_arrays, [])
 
       _ ->
-        raise ArgumentError, "maplist requires a function and at least one list"
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "MAPLIST requires a function and at least one list"
+        )
     end
   end
 
@@ -4263,11 +4277,19 @@ defmodule ExLisp.Builtins do
 
   def mapcon(fn_val, list), do: mapcon([fn_val, list])
 
-  defp ensure_list_arg(l) when is_list(l), do: l
+  defp ensure_list_arg(l) when is_list(l) do
+    if proper_list?(l) do
+      l
+    else
+      ExLisp.Condition.error(:type_error, datum: l, expected_type: :list)
+    end
+  end
+
   defp ensure_list_arg(nil), do: []
 
-  defp ensure_list_arg(other),
-    do: raise(ArgumentError, "expected a proper list, got: #{inspect(other)}")
+  defp ensure_list_arg(other) do
+    ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
+  end
 
   defp is_string_type?(type_spec) do
     norm = normalize_type_spec(type_spec)
