@@ -288,6 +288,8 @@ defmodule ExLisp.Builtins do
                        :hex_where_is_package,
                        :format,
                        :array_in_bounds_p,
+                       :vector_push,
+                       :vector_push_extend,
                        :make_mutex,
                        :make_thread,
                        :make_semaphore,
@@ -1046,14 +1048,22 @@ defmodule ExLisp.Builtins do
   def min([]), do: raise(ArgumentError, "min requires at least 1 argument")
 
   def min(a, b) do
-    if compare_nums(a, b) == :lt, do: a, else: b
+    case compare_nums(a, b) do
+      :lt -> a
+      relation when relation in [:gt, :eq] -> b
+      :invalid -> ExLisp.Condition.error(:type_error, datum: [a, b], expected_type: :real)
+    end
   end
 
   def max([first | rest]), do: Enum.reduce(rest, first, &max/2)
   def max([]), do: raise(ArgumentError, "max requires at least 1 argument")
 
   def max(a, b) do
-    if compare_nums(a, b) == :gt, do: a, else: b
+    case compare_nums(a, b) do
+      :gt -> a
+      relation when relation in [:lt, :eq] -> b
+      :invalid -> ExLisp.Condition.error(:type_error, datum: [a, b], expected_type: :real)
+    end
   end
 
   def mod(n, d) when is_integer(n) and is_integer(d) do
@@ -4323,18 +4333,18 @@ defmodule ExLisp.Builtins do
 
     cond do
       norm == :sequence ->
-        raise ArgumentError, "Cannot coerce to abstract sequence type"
+        ExLisp.Condition.error(:type_error, datum: type_spec, expected_type: :sequence_type)
 
       norm in [:cons] ->
         if list == [] do
-          raise ArgumentError, "Cannot coerce empty list to cons"
+          ExLisp.Condition.error(:type_error, datum: list, expected_type: type_spec)
         else
           list
         end
 
       norm in [nil, :null] ->
         if list != [] do
-          raise ArgumentError, "Cannot coerce non-empty list to null"
+          ExLisp.Condition.error(:type_error, datum: list, expected_type: type_spec)
         else
           []
         end
@@ -4356,7 +4366,26 @@ defmodule ExLisp.Builtins do
         :package,
         :boolean
       ] ->
-        raise ArgumentError, "#{inspect(type_spec)} is not a sequence type"
+        ExLisp.Condition.error(:type_error, datum: type_spec, expected_type: :sequence_type)
+
+      is_list(norm) and hd(norm) == :or ->
+        members = tl(norm)
+        element_types = Enum.map(members, &sequence_type_element_type/1) |> Enum.uniq()
+
+        if length(element_types) > 1 do
+          ExLisp.Condition.error(:type_error, datum: list, expected_type: type_spec)
+        end
+
+        member =
+          Enum.find(members, fn candidate ->
+            sequence_type_accepts_length?(candidate, Kernel.length(list))
+          end)
+
+        if member do
+          coerce_list_to_type(list, member)
+        else
+          ExLisp.Condition.error(:type_error, datum: list, expected_type: type_spec)
+        end
 
       is_list(norm) ->
         head = hd(norm)
@@ -4377,7 +4406,7 @@ defmodule ExLisp.Builtins do
              :null,
              :values
            ] do
-          raise ArgumentError, "#{inspect(type_spec)} is not a sequence type"
+          ExLisp.Condition.error(:type_error, datum: type_spec, expected_type: :sequence_type)
         end
 
         fixed_size =
@@ -4397,17 +4426,16 @@ defmodule ExLisp.Builtins do
           end
 
         if fixed_size != nil and Kernel.length(list) != fixed_size do
-          raise ArgumentError,
-                "Sequence length #{Kernel.length(list)} does not match type specifier size #{fixed_size}"
+          ExLisp.Condition.error(:type_error, datum: list, expected_type: type_spec)
         end
 
         cond do
           head in [:list, :cons, :null] ->
             if head == :cons and list == [],
-              do: raise(ArgumentError, "Cannot coerce empty list to cons")
+              do: ExLisp.Condition.error(:type_error, datum: list, expected_type: type_spec)
 
             if head == :null and list != [],
-              do: raise(ArgumentError, "Cannot coerce non-empty list to null")
+              do: ExLisp.Condition.error(:type_error, datum: list, expected_type: type_spec)
 
             list
 
@@ -4455,13 +4483,94 @@ defmodule ExLisp.Builtins do
     end
   end
 
+  defp sequence_type_element_type(type_spec) do
+    case normalize_type_spec(type_spec) do
+      [head, element_type | _]
+      when head in [:vector, :simple_vector, :array, :simple_array] ->
+        element_type
+
+      [head | _] when head in [:string, :simple_string, :base_string, :simple_base_string] ->
+        :character
+
+      [head | _] when head in [:bit_vector, :simple_bit_vector] ->
+        :bit
+
+      head when is_atom(head) ->
+        head
+
+      _ ->
+        :t
+    end
+  end
+
+  defp sequence_type_accepts_length?(type_spec, length) do
+    norm = normalize_type_spec(type_spec)
+
+    fixed_size =
+      case norm do
+        [:vector, _et, size | _] when is_integer(size) -> size
+        [:vector, size | _] when is_integer(size) -> size
+        [:simple_vector, size | _] when is_integer(size) -> size
+        [:bit_vector, size | _] when is_integer(size) -> size
+        [:simple_bit_vector, size | _] when is_integer(size) -> size
+        [:string, size | _] when is_integer(size) -> size
+        [:simple_string, size | _] when is_integer(size) -> size
+        [:base_string, size | _] when is_integer(size) -> size
+        [:simple_base_string, size | _] when is_integer(size) -> size
+        [:array, _et, [size | _] | _] when is_integer(size) -> size
+        [:simple_array, _et, [size | _] | _] when is_integer(size) -> size
+        _ -> nil
+      end
+
+    sequence_kind =
+      cond do
+        norm in [
+          :list,
+          :vector,
+          :simple_vector,
+          :string,
+          :simple_string,
+          :base_string,
+          :simple_base_string,
+          :bit_vector,
+          :simple_bit_vector
+        ] ->
+          true
+
+        is_list(norm) and
+            hd(norm) in [
+              :list,
+              :vector,
+              :simple_vector,
+              :string,
+              :simple_string,
+              :base_string,
+              :simple_base_string,
+              :bit_vector,
+              :simple_bit_vector,
+              :array,
+              :simple_array
+            ] ->
+          true
+
+        true ->
+          false
+      end
+
+    sequence_kind and (is_nil(fixed_size) or fixed_size == length)
+  end
+
   def seq_to_list(seq) do
     cond do
       seq in [nil, [], false] ->
         []
 
       is_list(seq) ->
-        seq
+        if proper_list?(seq) do
+          seq
+        else
+          ExLisp.Condition.error(:type_error, datum: seq, expected_type: :sequence)
+        end
 
       is_binary(seq) ->
         for <<c::utf8 <- seq>>, do: ExLisp.Character.new(c)
@@ -4543,7 +4652,11 @@ defmodule ExLisp.Builtins do
         norm = normalize_type_spec(result_type)
 
         if norm == :sequence do
-          raise ArgumentError, "make-sequence cannot create abstract type sequence"
+          ExLisp.Condition.error(
+            :type_error,
+            datum: result_type,
+            expected_type: :sequence_type
+          )
         end
 
         if norm in [
@@ -4560,7 +4673,11 @@ defmodule ExLisp.Builtins do
              :package,
              :boolean
            ] do
-          raise ArgumentError, "#{inspect(result_type)} is not a sequence type"
+          ExLisp.Condition.error(
+            :type_error,
+            datum: result_type,
+            expected_type: :sequence_type
+          )
         end
 
         if is_list(norm) do
@@ -4582,7 +4699,11 @@ defmodule ExLisp.Builtins do
                :null,
                :values
              ] do
-            raise ArgumentError, "#{inspect(result_type)} is not a sequence type"
+            ExLisp.Condition.error(
+              :type_error,
+              datum: result_type,
+              expected_type: :sequence_type
+            )
           end
 
           fixed_size =
@@ -4602,22 +4723,25 @@ defmodule ExLisp.Builtins do
             end
 
           if fixed_size != nil and size != fixed_size do
-            raise ArgumentError,
-                  "size #{size} does not match type specifier size #{fixed_size}"
+            ExLisp.Condition.error(
+              :type_error,
+              datum: size,
+              expected_type: result_type
+            )
           end
         end
 
         cond do
           norm in [:cons] ->
             if size == 0 do
-              raise ArgumentError, "make-sequence cannot create cons of size 0"
+              ExLisp.Condition.error(:type_error, datum: size, expected_type: result_type)
             else
               List.duplicate(init_elem, size)
             end
 
           norm in [nil, :null] ->
             if size > 0 do
-              raise ArgumentError, "make-sequence cannot create null of size #{size}"
+              ExLisp.Condition.error(:type_error, datum: size, expected_type: result_type)
             else
               []
             end
@@ -4665,7 +4789,10 @@ defmodule ExLisp.Builtins do
         make_sequence([result_type, size])
 
       _ ->
-        raise ArgumentError, "make-sequence requires result-type and non-negative integer size"
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "MAKE-SEQUENCE requires a result type and non-negative integer size"
+        )
     end
   end
 
@@ -4713,7 +4840,10 @@ defmodule ExLisp.Builtins do
         end
 
       _ ->
-        raise ArgumentError, "map requires result-type, function, and at least one sequence"
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "MAP requires result-type, function, and at least one sequence"
+        )
     end
   end
 
@@ -6148,7 +6278,7 @@ defmodule ExLisp.Builtins do
         opts = parse_lisp_keywords(rest, [:start, :end])
         list = seq_to_list(seq)
         total_len = Kernel.length(list)
-        start_idx = Keyword.get(opts, :start, 0) || 0
+        start_idx = Keyword.get(opts, :start, 0)
         end_opt = Keyword.get(opts, :end, nil)
         end_idx = if is_integer(end_opt), do: end_opt, else: total_len
         check_start_end!(start_idx, end_opt, total_len)
@@ -6162,10 +6292,10 @@ defmodule ExLisp.Builtins do
 
         cond do
           is_binary(seq) ->
-            list_to_string_compat(res)
+            ExLisp.MutableString.replace(seq, list_to_string_compat(res))
 
           is_list(seq) ->
-            res
+            ExLisp.MutableCons.replace(seq, res)
 
           match?({:array, [_], _}, seq) ->
             {:array, [_], tid} = seq
@@ -6177,7 +6307,10 @@ defmodule ExLisp.Builtins do
         end
 
       _ ->
-        []
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "FILL requires a sequence and an item"
+        )
     end
   end
 
@@ -6239,7 +6372,10 @@ defmodule ExLisp.Builtins do
         coerce_list_to_type(merged, result_type)
 
       _ ->
-        []
+        ExLisp.Condition.error(
+          :program_error,
+          format_control: "MERGE requires result-type, two sequences, and predicate"
+        )
     end
   end
 
@@ -8437,12 +8573,21 @@ defmodule ExLisp.Builtins do
         :ets.insert(tid, {:__meta__, %{meta | fill_pointer: fp + 1}})
         fp
 
-      _ ->
+      [{:__meta__, %{fill_pointer: fp}}] when is_integer(fp) ->
         nil
+
+      _ ->
+        ExLisp.Condition.error(:type_error, datum: arr, expected_type: :fill_pointer_vector)
     end
   end
 
-  def vector_push_extend(val, {:array, dims, tid} = arr, extension \\ nil) do
+  def vector_push(_val, vector) do
+    ExLisp.Condition.error(:type_error, datum: vector, expected_type: :fill_pointer_vector)
+  end
+
+  def vector_push_extend(val, arr, extension \\ nil)
+
+  def vector_push_extend(val, {:array, dims, tid} = arr, extension) do
     case :ets.lookup(tid, :__meta__) do
       [{:__meta__, %{fill_pointer: fp} = meta}]
       when is_integer(fp) ->
@@ -8494,12 +8639,32 @@ defmodule ExLisp.Builtins do
         end
 
       _ ->
-        nil
+        ExLisp.Condition.error(:type_error, datum: arr, expected_type: :fill_pointer_vector)
     end
+  end
+
+  def vector_push_extend(_val, vector, _extension) do
+    ExLisp.Condition.error(:type_error, datum: vector, expected_type: :vector)
   end
 
   def vector_push_extend([val, arr]), do: vector_push_extend(val, arr)
   def vector_push_extend([val, arr, extension]), do: vector_push_extend(val, arr, extension)
+
+  def vector_push_extend(args) when is_list(args) do
+    ExLisp.Condition.error(
+      :program_error,
+      format_control: "VECTOR-PUSH-EXTEND requires two or three arguments"
+    )
+  end
+
+  def vector_push([val, arr]), do: vector_push(val, arr)
+
+  def vector_push(args) when is_list(args) do
+    ExLisp.Condition.error(
+      :program_error,
+      format_control: "VECTOR-PUSH requires two arguments"
+    )
+  end
 
   def vector_pop({:array, [_], tid}) do
     case :ets.lookup(tid, :__meta__) do
