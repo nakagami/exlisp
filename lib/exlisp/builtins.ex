@@ -3326,12 +3326,15 @@ defmodule ExLisp.Builtins do
         if is_list(list), do: Enum.at(list, n, nil), else: nil
 
       [n, _list] when is_integer(n) and n < 0 ->
-        raise ArgumentError, "nth index cannot be negative"
+        ExLisp.Condition.error(:type_error, datum: n, expected_type: [:integer, 0])
 
       _ ->
-        nil
+        ExLisp.Condition.error(:program_error, "NTH requires an index and list")
     end
   end
+
+  def nth(_),
+    do: ExLisp.Condition.error(:program_error, "NTH requires an index and list")
 
   def nth(n, list), do: nth([n, list])
 
@@ -3689,9 +3692,12 @@ defmodule ExLisp.Builtins do
   def acons(args) when is_list(args) do
     case args do
       [k, v, alist] -> acons(k, v, alist)
-      _ -> raise ArgumentError, "acons requires 3 arguments"
+      _ -> ExLisp.Condition.error(:program_error, "ACONS requires three arguments")
     end
   end
+
+  def acons(_),
+    do: ExLisp.Condition.error(:program_error, "ACONS requires three arguments")
 
   def assoc(args) when is_list(args) do
     case args do
@@ -8628,7 +8634,7 @@ defmodule ExLisp.Builtins do
         end
 
       _ ->
-        nil
+        ExLisp.Condition.error(:program_error, "AREF requires an array and subscripts")
     end
   end
 
@@ -8701,7 +8707,7 @@ defmodule ExLisp.Builtins do
   end
 
   def svref([arr, index]), do: svref(arr, index)
-  def svref(_), do: nil
+  def svref(_), do: ExLisp.Condition.error(:program_error, "SVREF requires vector and index")
 
   def svref({:array, [_dim], tid}, index) when is_integer(index) do
     case :ets.lookup(tid, index) do
@@ -8722,7 +8728,8 @@ defmodule ExLisp.Builtins do
     end
   end
 
-  def svref(_, _), do: nil
+  def svref(vector, _index),
+    do: ExLisp.Condition.error(:type_error, datum: vector, expected_type: :simple_vector)
 
   def elt([seq, index]), do: elt(seq, index)
 
@@ -8877,8 +8884,6 @@ defmodule ExLisp.Builtins do
   def array_dimensions(other),
     do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :array)
 
-  def array_dimension([arr, axis]), do: array_dimension(arr, axis)
-
   def array_dimension({:array, dims, tid}, axis) when is_integer(axis) do
     current_array_dimensions(tid, dims) |> Enum.at(axis)
   end
@@ -8887,7 +8892,17 @@ defmodule ExLisp.Builtins do
     if axis == 0, do: String.length(str)
   end
 
-  def array_dimension(_, _), do: nil
+  def array_dimension(array, axis) do
+    ExLisp.Condition.error(
+      :type_error,
+      datum: if(match?({:array, _, _}, array) or is_binary(array), do: axis, else: array),
+      expected_type:
+        if(match?({:array, _, _}, array) or is_binary(array), do: :integer, else: :array)
+    )
+  end
+
+  def array_dimension(_array),
+    do: ExLisp.Condition.error(:program_error, "ARRAY-DIMENSION requires array and axis")
 
   def array_rank({:array, _, _} = arr), do: arr |> array_dimensions() |> length()
   def array_rank(str) when is_binary(str), do: 1
@@ -8925,6 +8940,13 @@ defmodule ExLisp.Builtins do
     end
   end
 
+  def array_in_bounds_p([]),
+    do: ExLisp.Condition.error(:program_error, "ARRAY-IN-BOUNDS-P requires an array")
+
+  def array_in_bounds_p(array) when not is_list(array),
+    do:
+      ExLisp.Condition.error(:program_error, "ARRAY-IN-BOUNDS-P requires an array and subscripts")
+
   def array_in_bounds_p({:array, dims, tid}, indices) when is_list(indices) do
     dims = current_array_dimensions(tid, dims)
 
@@ -8953,6 +8975,9 @@ defmodule ExLisp.Builtins do
 
     compute_flat_index(dims, flat_subs)
   end
+
+  def array_row_major_index([]),
+    do: ExLisp.Condition.error(:program_error, "ARRAY-ROW-MAJOR-INDEX requires an array")
 
   def array_row_major_index({:array, dims, tid}, subscripts) when is_list(subscripts) do
     dims = current_array_dimensions(tid, dims)
@@ -9015,8 +9040,9 @@ defmodule ExLisp.Builtins do
   end
 
   def array_element_type(seq) when is_binary(seq), do: :character
-  def array_element_type([arr]), do: array_element_type(arr)
-  def array_element_type(_), do: :t
+
+  def array_element_type(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :array)
 
   def array_displacement({:array, _, tid}) do
     case get_array_displacement(tid) do
@@ -9028,8 +9054,8 @@ defmodule ExLisp.Builtins do
     end
   end
 
-  def array_displacement([arr]), do: array_displacement(arr)
-  def array_displacement(_), do: [:_values_, [nil, 0]]
+  def array_displacement(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :array)
 
   def array_total_size({:array, dims, tid}) do
     current_array_dimensions(tid, dims) |> Enum.reduce(1, &Kernel.*/2)
@@ -9471,8 +9497,6 @@ defmodule ExLisp.Builtins do
     end
   end
 
-  def array_has_fill_pointer_p([arr]), do: array_has_fill_pointer_p(arr)
-
   def array_has_fill_pointer_p({:array, _, tid}) do
     case :ets.lookup(tid, :__meta__) do
       [{:__meta__, %{fill_pointer: fp}}] when not is_nil(fp) -> :t
@@ -9480,7 +9504,8 @@ defmodule ExLisp.Builtins do
     end
   end
 
-  def array_has_fill_pointer_p(_), do: nil
+  def array_has_fill_pointer_p(other),
+    do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :array)
 
   def adjustable_array_p(args) when is_list(args) do
     if args == [] do
