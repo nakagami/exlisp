@@ -153,6 +153,33 @@ defmodule ExLisp.SBCLCompatTest do
       assert result == [:t, 0, nil]
     end
 
+    test "sb-ext:run-program supports asynchronous lifecycle" do
+      result =
+        ExLisp.eval("""
+        (let ((p (sb-ext:run-program "sh" '("-c" "sleep 0.1; printf done")
+                                     :wait nil :search t)))
+          (let ((alive (sb-ext:process-alive-p p))
+                (waited (sb-ext:process-wait p)))
+            (list alive
+                  (sb-ext:process-exit-code waited)
+                  (sb-ext:process-alive-p waited))))
+        """)
+
+      assert result == [:t, 0, nil]
+    end
+
+    test "sb-ext:process-kill terminates an asynchronous process" do
+      result =
+        ExLisp.eval("""
+        (let ((p (sb-ext:run-program "sh" '("-c" "sleep 5")
+                                     :wait nil :search t)))
+          (sb-ext:process-kill p)
+          (sb-ext:process-alive-p p))
+        """)
+
+      assert result == nil
+    end
+
     test "sb-ext:get-time-of-day" do
       result = ExLisp.eval("(multiple-value-list (sb-ext:get-time-of-day))")
       assert is_list(result)

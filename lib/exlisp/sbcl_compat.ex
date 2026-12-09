@@ -23,7 +23,7 @@ defmodule ExLisp.SBCLProcess do
   @moduledoc """
   Represents an SB-EXT process instance returned by run-program.
   """
-  defstruct [:pid, :status, :output, :program, :args]
+  defstruct [:pid, :port, :status, :output, :program, :args]
 end
 
 defmodule ExLisp.SBCLCompat do
@@ -504,22 +504,48 @@ defmodule ExLisp.SBCLCompat do
           end
 
         opts = ExLisp.Builtins.parse_lisp_keywords(rest_opts)
-        _wait = Keyword.get(opts, :wait, :t) not in [nil, nil, false]
+        wait = Keyword.get(opts, :wait, :t) not in [nil, false]
+        search = Keyword.get(opts, :search, nil) not in [nil, false]
 
         try do
-          {output, exit_code} = System.cmd(prog_str, args_strs, stderr_to_stdout: true)
+          executable =
+            if search do
+              System.find_executable(prog_str) ||
+                raise "Could not find executable #{inspect(prog_str)}"
+            else
+              prog_str
+            end
 
-          %ExLisp.SBCLProcess{
-            pid: nil,
-            status: exit_code,
-            output: output,
+          port =
+            Port.open({:spawn_executable, String.to_charlist(executable)}, [
+              :binary,
+              :exit_status,
+              {:args, Enum.map(args_strs, &String.to_charlist/1)},
+              :stderr_to_stdout
+            ])
+
+          os_pid =
+            case Port.info(port, :os_pid) do
+              {:os_pid, pid} -> pid
+              _ -> nil
+            end
+
+          process = %ExLisp.SBCLProcess{
+            pid: os_pid,
+            port: port,
+            status: nil,
+            output: "",
             program: prog_str,
             args: args_strs
           }
+
+          Process.put({:exlisp_sb_process, port}, %{output: [], status: nil})
+          if wait, do: process_wait(process), else: process
         rescue
           e ->
             %ExLisp.SBCLProcess{
               pid: nil,
+              port: nil,
               status: -1,
               output: Exception.message(e),
               program: prog_str,
@@ -537,29 +563,94 @@ defmodule ExLisp.SBCLCompat do
 
   def run_program(program, args), do: run_program([program, args])
 
-  def process_exit_code(%ExLisp.SBCLProcess{status: code}), do: code
-  def process_exit_code([%ExLisp.SBCLProcess{status: code}]), do: code
+  def process_exit_code(%ExLisp.SBCLProcess{} = process), do: process_state(process).status
+  def process_exit_code([%ExLisp.SBCLProcess{} = process]), do: process_exit_code(process)
   def process_exit_code(_), do: nil
 
   def process_p(%ExLisp.SBCLProcess{}), do: :t
   def process_p([%ExLisp.SBCLProcess{}]), do: :t
   def process_p(_), do: nil
 
-  def process_alive_p(%ExLisp.SBCLProcess{}), do: nil
-  def process_alive_p([%ExLisp.SBCLProcess{}]), do: nil
+  def process_alive_p(%ExLisp.SBCLProcess{port: port, status: status}) do
+    state = if port, do: process_state(%ExLisp.SBCLProcess{port: port}), else: %{status: status}
+    ExLisp.Builtins.lisp_bool(is_nil(state.status) and port != nil and Port.info(port) != nil)
+  end
+
+  def process_alive_p([%ExLisp.SBCLProcess{} = process]), do: process_alive_p(process)
   def process_alive_p(_), do: nil
 
-  def process_kill(%ExLisp.SBCLProcess{}), do: :t
-  def process_kill([%ExLisp.SBCLProcess{}]), do: :t
+  def process_kill(%ExLisp.SBCLProcess{port: port} = process) do
+    if port && Port.info(port) != nil, do: Port.close(port)
+    process_state(process, %{status: -15, output: []})
+    process
+  end
+
+  def process_kill([%ExLisp.SBCLProcess{} = process]), do: process_kill(process)
   def process_kill(_), do: nil
 
-  def process_wait(%ExLisp.SBCLProcess{} = p), do: p
-  def process_wait([%ExLisp.SBCLProcess{} = p]), do: p
+  def process_wait(%ExLisp.SBCLProcess{port: nil} = process), do: process
+
+  def process_wait(%ExLisp.SBCLProcess{} = process) do
+    state = wait_for_process(process.port, process_state(process), :infinity)
+
+    Process.put({:exlisp_sb_process, process.port}, %{
+      output: state.output,
+      status: state.status
+    })
+
+    %{
+      process
+      | status: state.status,
+        output: state.output |> Enum.reverse() |> IO.iodata_to_binary()
+    }
+  end
+
+  def process_wait([%ExLisp.SBCLProcess{} = process]), do: process_wait(process)
   def process_wait(_), do: nil
 
-  def process_close(%ExLisp.SBCLProcess{}), do: :t
-  def process_close([%ExLisp.SBCLProcess{}]), do: :t
+  def process_close(%ExLisp.SBCLProcess{port: port}) do
+    if port && Port.info(port) != nil, do: Port.close(port)
+    :t
+  end
+
+  def process_close([%ExLisp.SBCLProcess{} = process]), do: process_close(process)
   def process_close(_), do: nil
+
+  defp process_state(%ExLisp.SBCLProcess{port: nil, status: status, output: output}),
+    do: %{status: status, output: [output || ""]}
+
+  defp process_state(%ExLisp.SBCLProcess{port: port, status: status}) do
+    state = Process.get({:exlisp_sb_process, port}, %{status: status, output: []})
+    collected = collect_process_messages(port, state, 0)
+    Process.put({:exlisp_sb_process, port}, collected)
+    collected
+  end
+
+  defp process_state(%ExLisp.SBCLProcess{port: port}, state) do
+    Process.put({:exlisp_sb_process, port}, state)
+    state
+  end
+
+  defp collect_process_messages(port, %{status: nil} = state, timeout) do
+    receive do
+      {^port, {:data, data}} ->
+        collect_process_messages(port, %{state | output: [data | state.output]}, timeout)
+
+      {^port, {:exit_status, status}} ->
+        %{state | status: status}
+    after
+      timeout -> state
+    end
+  end
+
+  defp collect_process_messages(_port, state, _timeout), do: state
+
+  defp wait_for_process(_port, %{status: status} = state, _timeout) when is_integer(status),
+    do: state
+
+  defp wait_for_process(port, state, timeout) do
+    collect_process_messages(port, state, timeout)
+  end
 
   def sb_ext_gc(_args \\ []) do
     :erlang.garbage_collect()
