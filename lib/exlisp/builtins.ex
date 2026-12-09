@@ -5442,7 +5442,7 @@ defmodule ExLisp.Builtins do
   end
 
   defp sequence_bounds(opts, total_len, start_key, end_key) do
-    start_idx = Keyword.get(opts, start_key, 0) || 0
+    start_idx = Keyword.get(opts, start_key, 0)
     end_option = Keyword.get(opts, end_key, nil)
     end_idx = if is_integer(end_option), do: end_option, else: total_len
     check_start_end!(start_idx, end_option, total_len)
@@ -5684,19 +5684,19 @@ defmodule ExLisp.Builtins do
 
         sub1 = Enum.slice(l1, start1, max(0, end1 - start1))
         sub2 = Enum.slice(l2, start2, max(0, end2 - start2))
-        sub1_len = Kernel.length(sub1)
-        sub2_len = Kernel.length(sub2)
 
         if from_end do
           rev1 = Enum.reverse(sub1)
           rev2 = Enum.reverse(sub2)
 
-          match_count = do_mismatch_from_end_count(rev1, rev2, key_fn, test_fn, 0)
+          {match_count, mismatch_reason} =
+            do_mismatch_from_end_count(rev1, rev2, key_fn, test_fn, 0)
 
-          if match_count == sub1_len and match_count == sub2_len do
-            nil
-          else
-            end1 - match_count
+          case mismatch_reason do
+            :equal -> nil
+            :element -> end1 - match_count - 1
+            :sequence1_exhausted -> end1 - match_count
+            :sequence2_exhausted -> end1 - match_count
           end
         else
           do_mismatch_forward(sub1, sub2, start1, key_fn, test_fn)
@@ -5716,11 +5716,17 @@ defmodule ExLisp.Builtins do
     if test_match?(test_fn, k1, k2) do
       do_mismatch_from_end_count(t1, t2, key_fn, test_fn, count + 1)
     else
-      count
+      {count, :element}
     end
   end
 
-  defp do_mismatch_from_end_count(_l1, _l2, _key_fn, _test_fn, count), do: count
+  defp do_mismatch_from_end_count([], [], _key_fn, _test_fn, count), do: {count, :equal}
+
+  defp do_mismatch_from_end_count([], _l2, _key_fn, _test_fn, count),
+    do: {count, :sequence1_exhausted}
+
+  defp do_mismatch_from_end_count(_l1, [], _key_fn, _test_fn, count),
+    do: {count, :sequence2_exhausted}
 
   defp do_mismatch_forward([], [], _pos1, _key_fn, _test_fn), do: nil
   defp do_mismatch_forward([], _l2, pos1, _key_fn, _test_fn), do: pos1

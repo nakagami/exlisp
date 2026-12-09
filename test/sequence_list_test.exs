@@ -205,6 +205,28 @@ defmodule ExLisp.SequenceListTest do
       assert ExLisp.eval("""
              (mismatch '(1 2 3) '(1 2 3))
              """) == nil
+
+      assert ExLisp.eval("""
+             (mismatch "abc" "abcd" :from-end t)
+             """) == 2
+
+      assert ExLisp.eval("""
+             (mismatch "abc" "xbc" :from-end t)
+             """) == 0
+
+      assert ExLisp.eval("""
+             (mismatch "abcd" "bcd" :from-end t)
+             """) == 1
+
+      assert ExLisp.eval("""
+             (handler-case (search "a" "abc" :start1 nil)
+               (type-error () t))
+             """) == :t
+
+      assert ExLisp.eval("""
+             (handler-case (mismatch "a" "abc" :start2 nil)
+               (type-error () t))
+             """) == :t
     end
 
     test "fill and replace" do
