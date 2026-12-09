@@ -62,6 +62,27 @@ defmodule ExLisp.LocalTimeCompat do
       end
     end)
 
+    rfc3339_format = [
+      [:year, 4],
+      "-",
+      [:month, 2],
+      "-",
+      [:day, 2],
+      "T",
+      [:hour, 2],
+      ":",
+      [:min, 2],
+      ":",
+      [:sec, 2],
+      :timezone
+    ]
+
+    for separator <- [".", ":"] do
+      ExLisp.Env.put_var(:"local-time#{separator}+rfc-3339-format+", rfc3339_format)
+      ExLisp.Env.put_var(:"local-time#{separator}+iso-8601-format+", rfc3339_format)
+      ExLisp.Env.put_var(:"local-time#{separator}+utc-zone+", 0)
+    end
+
     :t
   end
 
@@ -141,16 +162,169 @@ defmodule ExLisp.LocalTimeCompat do
   end
 
   def format_timestring([destination | args]) do
-    format = fn timestamp ->
-      DateTime.to_iso8601(datetime(timestamp))
-    end
+    {timestamp, options} = format_timestring_args(args)
+    format = Keyword.get(options, :format, :iso)
+
+    {display_datetime, timezone} =
+      local_datetime(datetime(timestamp), Keyword.get(options, :timezone))
+
+    rendered = format_datetime(display_datetime, timezone, format)
 
     case destination do
-      nil -> format.(List.last(args) || today([]))
-      true -> format.(List.last(args) || today([]))
-      _ -> format.(destination)
+      nil ->
+        rendered
+
+      true ->
+        ExLisp.Stream.write_string(rendered)
+        nil
+
+      stream ->
+        ExLisp.Stream.write_string(rendered, stream)
+        nil
     end
   end
+
+  defp format_timestring_args(args) do
+    first_option =
+      Enum.find_index(args, fn
+        value when is_atom(value) -> value in [:format, :timezone]
+        _ -> false
+      end)
+
+    case first_option do
+      nil ->
+        {List.first(args) || today([]), []}
+
+      index ->
+        {leading, option_args} = Enum.split(args, index)
+        timestamp = List.first(leading) || today([])
+        {timestamp, ExLisp.Builtins.parse_lisp_keywords(option_args, [:format, :timezone])}
+    end
+  end
+
+  defp local_datetime(datetime, timezone) do
+    offset =
+      cond do
+        timezone in [nil, 0, :utc, :"+utc-zone+"] -> 0
+        is_integer(timezone) -> timezone
+        is_binary(timezone) -> timezone_offset(timezone)
+        true -> 0
+      end
+
+    {DateTime.add(datetime, offset, :second), offset}
+  end
+
+  defp timezone_offset("UTC"), do: 0
+
+  defp timezone_offset(<<sign, hour1, hour2, ?:, minute1, minute2>>)
+       when sign in [?+, ?-] and hour1 in ?0..?9 and hour2 in ?0..?9 and
+              minute1 in ?0..?9 and minute2 in ?0..?9 do
+    seconds =
+      ((hour1 - ?0) * 10 + hour2 - ?0) * 3_600 +
+        ((minute1 - ?0) * 10 + minute2 - ?0) * 60
+
+    if sign == ?-, do: -seconds, else: seconds
+  end
+
+  defp timezone_offset(_), do: 0
+
+  defp format_datetime(datetime, timezone, format) when format in [:iso, nil, false],
+    do: DateTime.to_iso8601(datetime) |> replace_iso_timezone(timezone)
+
+  defp format_datetime(datetime, timezone, format) when is_binary(format) do
+    format
+    |> String.replace("%Y", pad(datetime.year, 4))
+    |> String.replace("%m", pad(datetime.month, 2))
+    |> String.replace("%d", pad(datetime.day, 2))
+    |> String.replace("%H", pad(datetime.hour, 2))
+    |> String.replace("%M", pad(datetime.minute, 2))
+    |> String.replace("%S", pad(datetime.second, 2))
+    |> String.replace("%f", datetime.microsecond |> elem(0) |> pad(6))
+    |> String.replace("%N", pad(datetime.microsecond |> elem(0), 6))
+    |> String.replace("%z", timezone_string(timezone))
+  end
+
+  defp format_datetime(datetime, timezone, tokens) when is_list(tokens) do
+    Enum.map_join(tokens, "", &format_datetime_token(&1, datetime, timezone))
+  end
+
+  defp format_datetime(_datetime, _timezone, other),
+    do: ExLisp.Builtins.to_string_val(other)
+
+  defp format_datetime_token(token, datetime, timezone) when is_list(token) do
+    case token do
+      [name, width] when is_atom(name) and is_integer(width) ->
+        format_datetime_field(name, datetime, timezone, width)
+
+      [name] ->
+        format_datetime_token(name, datetime, timezone)
+
+      _ ->
+        format_datetime(datetime, timezone, token)
+    end
+  end
+
+  defp format_datetime_token(:timezone, _datetime, timezone),
+    do: timezone_string(timezone)
+
+  defp format_datetime_token(field, datetime, timezone) when is_atom(field),
+    do: format_datetime_field(field, datetime, timezone, nil)
+
+  defp format_datetime_token(token, _datetime, _timezone),
+    do: ExLisp.Builtins.to_string_val(token)
+
+  defp format_datetime_field(:year, datetime, _timezone, width),
+    do: pad(datetime.year, width || 4)
+
+  defp format_datetime_field(:month, datetime, _timezone, width),
+    do: pad(datetime.month, width || 2)
+
+  defp format_datetime_field(:day, datetime, _timezone, width),
+    do: pad(datetime.day, width || 2)
+
+  defp format_datetime_field(field, datetime, _timezone, width)
+       when field in [:hour, :hours] do
+    pad(datetime.hour, width || 2)
+  end
+
+  defp format_datetime_field(field, datetime, _timezone, width)
+       when field in [:minute, :min, :minutes] do
+    pad(datetime.minute, width || 2)
+  end
+
+  defp format_datetime_field(field, datetime, _timezone, width)
+       when field in [:second, :sec, :seconds] do
+    pad(datetime.second, width || 2)
+  end
+
+  defp format_datetime_field(:millisecond, datetime, _timezone, width),
+    do: pad(div(elem(datetime.microsecond, 0), 1_000), width || 3)
+
+  defp format_datetime_field(:microsecond, datetime, _timezone, width),
+    do: pad(elem(datetime.microsecond, 0), width || 6)
+
+  defp format_datetime_field(:timezone, _datetime, timezone, _width),
+    do: timezone_string(timezone)
+
+  defp format_datetime_field(field, _datetime, _timezone, _width),
+    do: ExLisp.Builtins.to_string_val(field)
+
+  defp pad(value, width), do: value |> Integer.to_string() |> String.pad_leading(width, "0")
+
+  defp timezone_string(0), do: "Z"
+
+  defp timezone_string(offset) when is_integer(offset) do
+    sign = if offset < 0, do: "-", else: "+"
+    absolute = abs(offset)
+    "#{sign}#{pad(div(absolute, 3_600), 2)}:#{pad(div(rem(absolute, 3_600), 60), 2)}"
+  end
+
+  defp timezone_string(_), do: "Z"
+
+  defp replace_iso_timezone(rendered, 0), do: rendered
+
+  defp replace_iso_timezone(rendered, timezone),
+    do: String.replace(rendered, "Z", timezone_string(timezone))
 
   defp datetime({:local_time_timestamp, %DateTime{} = value}), do: value
   defp datetime(%DateTime{} = value), do: value

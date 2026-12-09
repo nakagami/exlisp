@@ -292,6 +292,20 @@ defmodule QuicklispTest do
                    (local-time:timestamp< stamp next)
                    (local-time:timestamp-difference next stamp)))
            """) == [2026, 6, 5, 5, :t, 3600.0]
+
+    assert ExLisp.eval("""
+           (let ((stamp (local-time:encode-timestamp 0 2 3 4 5 6 2026)))
+             (local-time:format-timestring nil stamp
+               :format "%Y-%m-%d %H:%M:%S %z"
+               :timezone 7200))
+           """) == "2026-06-05 06:03:02 +02:00"
+
+    assert ExLisp.eval("""
+           (let ((stamp (local-time:encode-timestamp 0 2 3 4 5 6 2026)))
+             (local-time:format-timestring nil stamp
+               :format local-time:+rfc-3339-format+
+               :timezone 0))
+           """) == "2026-06-05T04:03:02Z"
   end
 
   test "special forms: typecase, etypecase, check-type" do

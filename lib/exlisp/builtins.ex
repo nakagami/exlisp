@@ -5689,14 +5689,12 @@ defmodule ExLisp.Builtins do
           rev1 = Enum.reverse(sub1)
           rev2 = Enum.reverse(sub2)
 
-          {match_count, mismatch_reason} =
-            do_mismatch_from_end_count(rev1, rev2, key_fn, test_fn, 0)
+          match_count = do_mismatch_from_end_count(rev1, rev2, key_fn, test_fn, 0)
 
-          case mismatch_reason do
-            :equal -> nil
-            :element -> end1 - match_count - 1
-            :sequence1_exhausted -> end1 - match_count
-            :sequence2_exhausted -> end1 - match_count
+          if match_count == length(sub1) and match_count == length(sub2) do
+            nil
+          else
+            end1 - match_count
           end
         else
           do_mismatch_forward(sub1, sub2, start1, key_fn, test_fn)
@@ -5716,17 +5714,11 @@ defmodule ExLisp.Builtins do
     if test_match?(test_fn, k1, k2) do
       do_mismatch_from_end_count(t1, t2, key_fn, test_fn, count + 1)
     else
-      {count, :element}
+      count
     end
   end
 
-  defp do_mismatch_from_end_count([], [], _key_fn, _test_fn, count), do: {count, :equal}
-
-  defp do_mismatch_from_end_count([], _l2, _key_fn, _test_fn, count),
-    do: {count, :sequence1_exhausted}
-
-  defp do_mismatch_from_end_count(_l1, [], _key_fn, _test_fn, count),
-    do: {count, :sequence2_exhausted}
+  defp do_mismatch_from_end_count(_l1, _l2, _key_fn, _test_fn, count), do: count
 
   defp do_mismatch_forward([], [], _pos1, _key_fn, _test_fn), do: nil
   defp do_mismatch_forward([], _l2, pos1, _key_fn, _test_fn), do: pos1

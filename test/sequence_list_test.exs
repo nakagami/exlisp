@@ -208,11 +208,11 @@ defmodule ExLisp.SequenceListTest do
 
       assert ExLisp.eval("""
              (mismatch "abc" "abcd" :from-end t)
-             """) == 2
+             """) == 3
 
       assert ExLisp.eval("""
              (mismatch "abc" "xbc" :from-end t)
-             """) == 0
+             """) == 1
 
       assert ExLisp.eval("""
              (mismatch "abcd" "bcd" :from-end t)
