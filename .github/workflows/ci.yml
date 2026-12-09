@@ -59,7 +59,7 @@ jobs:
         run: mix test
 
   ansi-test:
-    name: ANSI tests (${{ matrix.shard }}/16)
+    name: ANSI tests (${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -68,7 +68,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
 
     steps:
       - name: Checkout repository
@@ -105,10 +105,10 @@ jobs:
         env:
           ANSI_TEST_DIR: ../ansi-test
           ANSI_TEST_SHARD: ${{ matrix.shard }}
-          ANSI_TEST_SHARDS: 16
+          ANSI_TEST_SHARDS: 8
 
   ansi-test-strict:
-    name: ANSI strict tests (${{ matrix.shard }}/16)
+    name: ANSI strict tests (${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -117,7 +117,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
 
     steps:
       - name: Checkout repository
@@ -167,5 +167,5 @@ jobs:
         env:
           ANSI_TEST_DIR: ../ansi-test
           ANSI_TEST_SHARD: ${{ matrix.shard }}
-          ANSI_TEST_SHARDS: 16
+          ANSI_TEST_SHARDS: 8
           ANSI_TEST_STRICT: 1
