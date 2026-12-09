@@ -941,8 +941,16 @@ defmodule ExLisp.Type do
     t2 = expand_type(type2)
 
     is_sub = is_subtype_internal?(t1, t2)
-    [:_values_, [ExLisp.Builtins.lisp_bool(is_sub), :t]]
+    known = not contains_satisfies_type?(t1) and not contains_satisfies_type?(t2)
+    [:_values_, [ExLisp.Builtins.lisp_bool(is_sub), ExLisp.Builtins.lisp_bool(known)]]
   end
+
+  defp contains_satisfies_type?([:satisfies | _]), do: true
+
+  defp contains_satisfies_type?(types) when is_list(types),
+    do: Enum.any?(types, &contains_satisfies_type?/1)
+
+  defp contains_satisfies_type?(_type), do: false
 
   defp is_subtype_internal?(t1, t2) do
     t1_norm = normalize_type_for_sub(t1)

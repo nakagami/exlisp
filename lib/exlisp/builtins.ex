@@ -8430,7 +8430,8 @@ defmodule ExLisp.Builtins do
     end
   end
 
-  def gethash(_key, _table, default), do: default
+  def gethash(_key, table, _default),
+    do: ExLisp.Condition.error(:type_error, datum: table, expected_type: :hash_table)
 
   def gethash_mv(key, hash_table, default \\ nil)
 
@@ -8441,7 +8442,8 @@ defmodule ExLisp.Builtins do
     end
   end
 
-  def gethash_mv(_key, _table, default), do: [:_values_, [default, nil]]
+  def gethash_mv(_key, table, _default),
+    do: ExLisp.Condition.error(:type_error, datum: table, expected_type: :hash_table)
 
   def set_gethash(key, {:hash_table, test, tid}, val) do
     if fast_hash_lookup_key?(key) do
@@ -8468,6 +8470,9 @@ defmodule ExLisp.Builtins do
       val
     end
   end
+
+  def set_gethash(_key, table, _val),
+    do: ExLisp.Condition.error(:type_error, datum: table, expected_type: :hash_table)
 
   def remhash(key, {:hash_table, test, tid}) do
     if fast_hash_lookup_key?(key) do
@@ -8500,7 +8505,8 @@ defmodule ExLisp.Builtins do
     end
   end
 
-  def remhash(_key, _table), do: nil
+  def remhash(_key, table),
+    do: ExLisp.Condition.error(:type_error, datum: table, expected_type: :hash_table)
 
   def clrhash({:hash_table, _test, tid} = ht) do
     :ets.delete_all_objects(tid)
@@ -8508,13 +8514,15 @@ defmodule ExLisp.Builtins do
     ht
   end
 
-  def clrhash(ht), do: ht
+  def clrhash(table),
+    do: ExLisp.Condition.error(:type_error, datum: table, expected_type: :hash_table)
 
   def hash_table_count({:hash_table, _test, tid}) do
     :ets.info(tid, :size) || 0
   end
 
-  def hash_table_count(_), do: 0
+  def hash_table_count(table),
+    do: ExLisp.Condition.error(:type_error, datum: table, expected_type: :hash_table)
 
   def hash_table_p({:hash_table, _, _}), do: :t
   def hash_table_p(_), do: nil
@@ -8527,7 +8535,8 @@ defmodule ExLisp.Builtins do
     nil
   end
 
-  def maphash(_fun, _table), do: nil
+  def maphash(_fun, table),
+    do: ExLisp.Condition.error(:type_error, datum: table, expected_type: :hash_table)
 
   def hash_table_keys(args) when is_list(args) do
     case args do
@@ -8781,7 +8790,9 @@ defmodule ExLisp.Builtins do
     make_array([length(args), :initial_contents, args])
   end
 
-  def aref({:array, [_dim], tid}, idx) when is_integer(idx) do
+  def aref({:array, [dim], tid}, idx) when is_integer(idx) do
+    validate_array_subscripts!({:array, [dim], tid}, [idx])
+
     case :ets.lookup(tid, idx) do
       [{_, val}] ->
         val = decode_array_value(tid, val)
@@ -8805,12 +8816,15 @@ defmodule ExLisp.Builtins do
   end
 
   def aref(str, idx) when is_binary(str) and is_integer(idx) do
-    case String.at(str, idx) do
-      nil ->
-        nil
+    chars = String.to_charlist(str)
 
-      <<char_code::utf8>> ->
-        ExLisp.Character.new(char_code)
+    if idx >= 0 and idx < length(chars) do
+      ExLisp.Character.new(Enum.at(chars, idx))
+    else
+      ExLisp.Condition.error(:type_error,
+        datum: idx,
+        expected_type: [:integer, 0, length(chars) - 1]
+      )
     end
   end
 
@@ -8826,6 +8840,7 @@ defmodule ExLisp.Builtins do
     case args do
       [{:array, dims, tid} | indices] ->
         dims = current_array_dimensions(tid, dims)
+        validate_array_subscripts!({:array, dims, tid}, indices)
 
         flat_idx =
           case {dims, indices} do
@@ -8865,7 +8880,9 @@ defmodule ExLisp.Builtins do
     end
   end
 
-  def set_aref({:array, [_single_dim], tid}, index, val) when is_integer(index) do
+  def set_aref({:array, [single_dim], tid}, index, val) when is_integer(index) do
+    validate_array_subscripts!({:array, [single_dim], tid}, [index])
+
     case get_array_displacement(tid) do
       {{:array, _, _} = target, offset} ->
         set_aref(target, offset + index, val)
@@ -8888,6 +8905,7 @@ defmodule ExLisp.Builtins do
     case arr do
       {:array, dims, tid} ->
         dims = current_array_dimensions(tid, dims)
+        validate_array_subscripts!(arr, if(is_list(indices), do: indices, else: [indices]))
 
         flat_idx =
           case {dims, indices} do
@@ -8924,7 +8942,8 @@ defmodule ExLisp.Builtins do
     if is_binary(arr), do: updated, else: arr
   end
 
-  def set_svref({:array, [_dim], tid}, index, val) when is_integer(index) do
+  def set_svref({:array, [dim], tid}, index, val) when is_integer(index) do
+    validate_array_subscripts!({:array, [dim], tid}, [index])
     :ets.insert(tid, {index, encode_array_value(tid, val)})
     val
   end
@@ -8936,7 +8955,9 @@ defmodule ExLisp.Builtins do
   def svref([arr, index]), do: svref(arr, index)
   def svref(_), do: ExLisp.Condition.error(:program_error, "SVREF requires vector and index")
 
-  def svref({:array, [_dim], tid}, index) when is_integer(index) do
+  def svref({:array, [dim], tid}, index) when is_integer(index) do
+    validate_array_subscripts!({:array, [dim], tid}, [index])
+
     case :ets.lookup(tid, index) do
       [{_, val}] ->
         decode_array_value(tid, val)
@@ -9111,11 +9132,22 @@ defmodule ExLisp.Builtins do
     do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :array)
 
   def array_dimension({:array, dims, tid}, axis) when is_integer(axis) do
-    current_array_dimensions(tid, dims) |> Enum.at(axis)
+    dimensions = current_array_dimensions(tid, dims)
+
+    if axis >= 0 and axis < length(dimensions) do
+      Enum.at(dimensions, axis)
+    else
+      ExLisp.Condition.error(:type_error,
+        datum: axis,
+        expected_type: [:integer, 0, length(dimensions) - 1]
+      )
+    end
   end
 
+  def array_dimension(str, 0) when is_binary(str), do: String.length(str)
+
   def array_dimension(str, axis) when is_binary(str) and is_integer(axis) do
-    if axis == 0, do: String.length(str)
+    ExLisp.Condition.error(:type_error, datum: axis, expected_type: [:integer, 0, 0])
   end
 
   def array_dimension(array, axis) do
@@ -9199,6 +9231,7 @@ defmodule ExLisp.Builtins do
         _ -> subscripts
       end
 
+    validate_array_subscripts!({:array, dims, tid}, flat_subs)
     compute_flat_index(dims, flat_subs)
   end
 
@@ -9207,13 +9240,21 @@ defmodule ExLisp.Builtins do
 
   def array_row_major_index({:array, dims, tid}, subscripts) when is_list(subscripts) do
     dims = current_array_dimensions(tid, dims)
+    validate_array_subscripts!({:array, dims, tid}, subscripts)
     compute_flat_index(dims, subscripts)
   end
 
-  def array_row_major_index({:array, [_dim], _}, idx) when is_integer(idx), do: idx
-  def array_row_major_index(_, _), do: 0
+  def array_row_major_index({:array, _dims, _tid} = arr, idx) when is_integer(idx) do
+    validate_array_subscripts!(arr, [idx])
+    idx
+  end
 
-  def row_major_aref({:array, _dims, tid} = _arr, idx) when is_integer(idx) do
+  def array_row_major_index(array, _),
+    do: ExLisp.Condition.error(:type_error, datum: array, expected_type: :array)
+
+  def row_major_aref({:array, _dims, tid} = arr, idx) when is_integer(idx) do
+    validate_row_major_index!(arr, idx)
+
     case :ets.lookup(tid, idx) do
       [{^idx, val}] ->
         val = decode_array_value(tid, val)
@@ -9245,7 +9286,9 @@ defmodule ExLisp.Builtins do
   def row_major_aref(str, idx) when is_binary(str) and is_integer(idx), do: aref(str, idx)
   def row_major_aref([arr, idx]), do: row_major_aref(arr, idx)
 
-  def set_row_major_aref({:array, _dims, tid} = _arr, idx, val) when is_integer(idx) do
+  def set_row_major_aref({:array, _dims, tid} = arr, idx, val) when is_integer(idx) do
+    validate_row_major_index!(arr, idx)
+
     case get_array_displacement(tid) do
       {{:array, _, _} = target, offset} ->
         set_aref(target, offset + idx, val)
@@ -9957,6 +10000,36 @@ defmodule ExLisp.Builtins do
     |> Enum.reduce(0, fn {idx, dim}, acc ->
       acc * dim + idx
     end)
+  end
+
+  defp validate_array_subscripts!({:array, dims, tid}, indices) do
+    dims = current_array_dimensions(tid, dims)
+
+    unless length(indices) == length(dims) and
+             Enum.all?(indices, &is_integer/1) and
+             Enum.zip(indices, dims)
+             |> Enum.all?(fn {index, dimension} -> index >= 0 and index < dimension end) do
+      ExLisp.Condition.error(:type_error,
+        datum: indices,
+        expected_type: :valid_array_index
+      )
+    end
+
+    :ok
+  end
+
+  defp validate_row_major_index!({:array, dims, tid}, index) do
+    dims = current_array_dimensions(tid, dims)
+    total_size = Enum.reduce(dims, 1, &Kernel.*/2)
+
+    unless index >= 0 and index < total_size do
+      ExLisp.Condition.error(:type_error,
+        datum: index,
+        expected_type: [:integer, 0, total_size - 1]
+      )
+    end
+
+    :ok
   end
 
   defp current_array_dimensions(tid, fallback) do

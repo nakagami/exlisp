@@ -614,6 +614,58 @@ defmodule ExLisp.CommonLispCompatibilityTest do
            """) == [:abc, 5]
   end
 
+  test "array access validates rank, bounds, and row-major indexes" do
+    assert ExLisp.eval("""
+           (list
+             (handler-case
+               (let ((a (make-array 1 :initial-element :x))) (aref a 1))
+               (type-error () t))
+             (handler-case
+               (let ((a (make-array 1 :initial-element :x))) (aref a -1))
+               (type-error () t))
+             (handler-case
+               (let ((a (make-array '(2 2) :initial-element :x))) (aref a 0))
+               (type-error () t))
+             (handler-case
+               (let ((a (make-array 1))) (row-major-aref a 1))
+               (type-error () t))
+             (handler-case
+               (let ((a (make-array 1))) (setf (row-major-aref a 1) 9))
+               (type-error () t))
+             (handler-case (aref "a" -1) (type-error () t))
+             (handler-case
+               (let ((a (make-array 1))) (array-row-major-index a 1))
+               (type-error () t))
+             (handler-case
+               (let ((a (make-array 1))) (array-dimension a 1))
+               (type-error () t))
+             (let ((a (make-array nil :initial-element :x)))
+               (list (aref a)
+                     (handler-case (aref a 0) (type-error () t)))))
+           """) == [:t, :t, :t, :t, :t, :t, :t, :t, [:x, :t]]
+  end
+
+  test "hash table operations reject non-hash-table values" do
+    assert ExLisp.eval("""
+           (list
+             (handler-case (gethash :x 42) (type-error () t))
+             (handler-case (setf (gethash :x 42) 1) (type-error () t))
+             (handler-case (remhash :x 42) (type-error () t))
+             (handler-case (clrhash 42) (type-error () t))
+             (handler-case (hash-table-count 42) (type-error () t))
+             (handler-case (hash-table-size 42) (type-error () t))
+             (handler-case (maphash (lambda (k v) (declare (ignore k v))) 42)
+               (type-error () t)))
+           """) == List.duplicate(:t, 7)
+  end
+
+  test "subtypep reports undecidable satisfies relations as unknown" do
+    assert ExLisp.eval("""
+           (multiple-value-list
+             (subtypep 'integer '(satisfies evenp)))
+           """) == [nil, nil]
+  end
+
   test "ANSI harness executes tests that carry notes" do
     ExLisp.eval("""
     (progn
