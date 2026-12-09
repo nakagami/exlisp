@@ -21,6 +21,7 @@ defmodule ExLisp.Package do
             symbol_values: %{}
 
   @table :lisp_packages_table
+  @table_owner :exlisp_package_table_owner
   @revision_key :exlisp_package_revision
   @home_count_cache_key :exlisp_symbol_home_count_cache
   @iterator_entries_cache_key :exlisp_package_iterator_entries_cache
@@ -132,24 +133,63 @@ defmodule ExLisp.Package do
   ]
 
   def ensure_tables do
-    if Process.get(:exlisp_package_tables_ready, false) do
-      :ok
-    else
-      case :ets.whereis(@table) do
-        :undefined ->
-          try do
-            :ets.new(@table, [:set, :public, :named_table])
-            init_standard_packages()
-          rescue
-            _ -> :ok
-          end
+    case :ets.whereis(@table) do
+      :undefined -> start_table_owner()
+      _ -> :ok
+    end
+  end
 
-        _ ->
-          :ok
+  defp start_table_owner do
+    :global.trans({__MODULE__, @table}, fn ->
+      if :ets.whereis(@table) == :undefined do
+        parent = self()
+        ref = make_ref()
+
+        owner =
+          spawn(fn ->
+            case register_table_owner() do
+              :ok ->
+                try do
+                  :ets.new(@table, [:set, :public, :named_table])
+                  init_standard_packages()
+                  send(parent, {ref, self(), :ok})
+                  table_owner_loop()
+                rescue
+                  error ->
+                    send(parent, {ref, self(), {:error, error, __STACKTRACE__}})
+                end
+
+              :already_started ->
+                send(parent, {ref, self(), :already_started})
+            end
+          end)
+
+        receive do
+          {^ref, ^owner, :ok} ->
+            :ok
+
+          {^ref, ^owner, {:error, error, stacktrace}} ->
+            reraise error, stacktrace
+
+          {^ref, ^owner, :already_started} ->
+            raise "package table owner is registered but the table is unavailable"
+        end
       end
+    end)
 
-      Process.put(:exlisp_package_tables_ready, true)
-      :ok
+    :ok
+  end
+
+  defp register_table_owner do
+    Process.register(self(), @table_owner)
+    :ok
+  rescue
+    ArgumentError -> :already_started
+  end
+
+  defp table_owner_loop do
+    receive do
+      :stop -> :ok
     end
   end
 
@@ -204,13 +244,8 @@ defmodule ExLisp.Package do
       end
 
     special_key = {:"$special$", ExLisp.Env.normalize_name(:"*package*")}
-
-    if :erlang.get(special_key) != :undefined do
-      Process.put(:exlisp_current_package, pkg.name)
-    else
-      Process.put(:exlisp_current_package, pkg.name)
-      ExLisp.Env.put_var(:"*package*", pkg)
-    end
+    Process.put(special_key, pkg)
+    Process.put(:exlisp_current_package, pkg.name)
 
     pkg
   end

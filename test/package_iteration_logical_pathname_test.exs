@@ -67,6 +67,36 @@ defmodule ExLisp.PackageIterationLogicalPathnameTest do
     assert ExLisp.Package.symbol_package(:t).name == "COMMON-LISP"
   end
 
+  test "package table survives the process that initialized it" do
+    task =
+      Task.async(fn ->
+        ExLisp.Package.ensure_tables()
+        ExLisp.Package.find_package("COMMON-LISP")
+      end)
+
+    assert %ExLisp.Package{name: "COMMON-LISP"} = Task.await(task)
+    owner = :ets.info(:lisp_packages_table, :owner)
+
+    assert owner == Process.whereis(:exlisp_package_table_owner)
+    assert owner != self()
+    assert ExLisp.Package.find_package("COMMON-LISP").name == "COMMON-LISP"
+  end
+
+  test "current package changes remain local to the process" do
+    name = "PROCESS-LOCAL-#{System.unique_integer([:positive])}"
+    ExLisp.Package.make_package(name, use: [])
+    on_exit(fn -> ExLisp.Package.delete_package(name) end)
+
+    assert Task.await(
+             Task.async(fn ->
+               ExLisp.Package.set_current_package(name)
+               ExLisp.Package.current_package()
+             end)
+           ) == name
+
+    assert Task.await(Task.async(&ExLisp.Package.current_package/0)) == "COMMON-LISP-USER"
+  end
+
   test "closures fall back to their definition package when the caller package is deleted" do
     name = "DELETED-CALLER-#{System.unique_integer([:positive])}"
     ExLisp.Package.make_package(name, use: [])
