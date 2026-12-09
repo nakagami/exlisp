@@ -64,7 +64,11 @@ defmodule ExLisp.Stream do
   end
 
   def open_stream_p({:instance, _class, _tid} = instance) do
-    ExLisp.CLOS.apply_generic(:open_stream_p, [instance])
+    if gray_stream_p(instance) == :t do
+      ExLisp.CLOS.apply_generic(:open_stream_p, [instance])
+    else
+      ExLisp.Condition.error(:type_error, datum: instance, expected_type: :stream)
+    end
   end
 
   def open_stream_p(pid) when is_pid(pid), do: ExLisp.Builtins.lisp_bool(Process.alive?(pid))
@@ -81,7 +85,14 @@ defmodule ExLisp.Stream do
 
   def input_stream_p(%__MODULE__{mode: mode, open: true}) when mode in [:input, :io], do: :t
   def input_stream_p(%__MODULE__{}), do: nil
-  def input_stream_p({:instance, _class, _tid} = instance), do: gray_input_stream_p(instance)
+
+  def input_stream_p({:instance, _class, _tid} = instance) do
+    if gray_stream_p(instance) == :t do
+      gray_input_stream_p(instance)
+    else
+      ExLisp.Condition.error(:type_error, datum: instance, expected_type: :stream)
+    end
+  end
 
   def input_stream_p(pid) when is_pid(pid), do: :t
   def input_stream_p(:standard_io), do: :t
@@ -97,7 +108,14 @@ defmodule ExLisp.Stream do
 
   def output_stream_p(%__MODULE__{mode: mode, open: true}) when mode in [:output, :io], do: :t
   def output_stream_p(%__MODULE__{}), do: nil
-  def output_stream_p({:instance, _class, _tid} = instance), do: gray_output_stream_p(instance)
+
+  def output_stream_p({:instance, _class, _tid} = instance) do
+    if gray_stream_p(instance) == :t do
+      gray_output_stream_p(instance)
+    else
+      ExLisp.Condition.error(:type_error, datum: instance, expected_type: :stream)
+    end
+  end
 
   def output_stream_p(pid) when is_pid(pid), do: :t
   def output_stream_p(:standard_io), do: :t
@@ -110,6 +128,14 @@ defmodule ExLisp.Stream do
   def interactive_stream_p(%__MODULE__{}), do: nil
   def interactive_stream_p(:standard_io), do: :t
   def interactive_stream_p([s]), do: interactive_stream_p(s)
+
+  def interactive_stream_p({:instance, _class, _tid} = instance) do
+    if gray_stream_p(instance) == :t do
+      nil
+    else
+      ExLisp.Condition.error(:type_error, datum: instance, expected_type: :stream)
+    end
+  end
 
   def interactive_stream_p(other),
     do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :stream)
@@ -134,7 +160,11 @@ defmodule ExLisp.Stream do
   def stream_element_type(%__MODULE__{element_type: etype}), do: etype
 
   def stream_element_type({:instance, _class, _tid} = instance) do
-    ExLisp.CLOS.apply_generic(:stream_element_type, [instance])
+    if gray_stream_p(instance) == :t do
+      ExLisp.CLOS.apply_generic(:stream_element_type, [instance])
+    else
+      ExLisp.Condition.error(:type_error, datum: instance, expected_type: :stream)
+    end
   end
 
   def stream_element_type(:standard_io), do: :character

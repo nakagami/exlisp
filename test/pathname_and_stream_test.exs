@@ -157,6 +157,24 @@ defmodule PathnameAndStreamTest do
       assert ExLisp.eval(code) == ["broadcast test", "broadcast test"]
     end
 
+    test "stream predicates reject non-stream CLOS instances with type-error" do
+      assert ExLisp.eval("""
+             (list
+              (handler-case (input-stream-p (make-condition 'arithmetic-error))
+                (type-error () :type-error))
+              (handler-case (output-stream-p (make-condition 'arithmetic-error))
+                (type-error () :type-error))
+              (handler-case (open-stream-p (make-condition 'arithmetic-error))
+                (type-error () :type-error))
+              (handler-case (interactive-stream-p (make-condition 'arithmetic-error))
+                (type-error () :type-error))
+              (handler-case (stream-element-type (make-condition 'arithmetic-error))
+                (type-error () :type-error))
+              (handler-case (make-broadcast-stream (make-condition 'arithmetic-error))
+                (type-error () :type-error)))
+             """) == List.duplicate(:type_error, 6)
+    end
+
     test "make-concatenated-stream" do
       code = """
       (let* ((s1 (make-string-input-stream "foo "))
