@@ -815,6 +815,7 @@ defmodule ExLisp.ASDF do
   defp with_system_load_features(system_info, fun) do
     if normalize_system_family(system_info.name) in [
          "bordeaux-threads",
+         "closer-mop",
          "trivial-garbage"
        ] do
       features = ExLisp.Env.get_var(:features)

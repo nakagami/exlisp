@@ -1416,6 +1416,110 @@ defmodule ExLisp.Package do
       internal_symbols: MapSet.new()
     }
 
+    sb_pcl_pkg = %ExLisp.Package{
+      name: "SB-PCL",
+      nicknames: ["SB_PCL"],
+      use_list: ["COMMON-LISP"],
+      used_by_list: [],
+      external_symbols: MapSet.new(["CLASSP"]),
+      internal_symbols: MapSet.new()
+    }
+
+    sb_mop_exports = [
+      "DIRECT-SLOT-DEFINITION",
+      "EFFECTIVE-SLOT-DEFINITION",
+      "EQL-SPECIALIZER",
+      "FORWARD-REFERENCED-CLASS",
+      "FUNCALLABLE-STANDARD-CLASS",
+      "FUNCALLABLE-STANDARD-OBJECT",
+      "METAOBJECT",
+      "SLOT-DEFINITION",
+      "SPECIALIZER",
+      "STANDARD-ACCESSOR-METHOD",
+      "STANDARD-DIRECT-SLOT-DEFINITION",
+      "STANDARD-EFFECTIVE-SLOT-DEFINITION",
+      "STANDARD-READER-METHOD",
+      "STANDARD-SLOT-DEFINITION",
+      "STANDARD-WRITER-METHOD",
+      "ACCESSOR-METHOD-SLOT-DEFINITION",
+      "ADD-DEPENDENT",
+      "ADD-DIRECT-METHOD",
+      "ADD-DIRECT-SUBCLASS",
+      "CLASS-DEFAULT-INITARGS",
+      "CLASS-DIRECT-DEFAULT-INITARGS",
+      "CLASS-DIRECT-SLOTS",
+      "CLASS-DIRECT-SUBCLASSES",
+      "CLASS-DIRECT-SUPERCLASSES",
+      "CLASS-FINALIZED-P",
+      "CLASS-PRECEDENCE-LIST",
+      "CLASS-PROTOTYPE",
+      "CLASS-SLOTS",
+      "COMPUTE-APPLICABLE-METHODS-USING-CLASSES",
+      "COMPUTE-CLASS-PRECEDENCE-LIST",
+      "COMPUTE-DEFAULT-INITARGS",
+      "COMPUTE-DISCRIMINATING-FUNCTION",
+      "COMPUTE-EFFECTIVE-METHOD",
+      "COMPUTE-EFFECTIVE-SLOT-DEFINITION",
+      "COMPUTE-SLOTS",
+      "DIRECT-SLOT-DEFINITION-CLASS",
+      "EFFECTIVE-SLOT-DEFINITION-CLASS",
+      "ENSURE-CLASS",
+      "ENSURE-CLASS-USING-CLASS",
+      "ENSURE-GENERIC-FUNCTION-USING-CLASS",
+      "EQL-SPECIALIZER-OBJECT",
+      "EXTRACT-LAMBDA-LIST",
+      "EXTRACT-SPECIALIZER-NAMES",
+      "FINALIZE-INHERITANCE",
+      "FIND-METHOD-COMBINATION",
+      "FUNCALLABLE-STANDARD-INSTANCE-ACCESS",
+      "GENERIC-FUNCTION-ARGUMENT-PRECEDENCE-ORDER",
+      "GENERIC-FUNCTION-DECLARATIONS",
+      "GENERIC-FUNCTION-LAMBDA-LIST",
+      "GENERIC-FUNCTION-METHOD-CLASS",
+      "GENERIC-FUNCTION-METHOD-COMBINATION",
+      "GENERIC-FUNCTION-METHODS",
+      "GENERIC-FUNCTION-NAME",
+      "INTERN-EQL-SPECIALIZER",
+      "MAKE-METHOD-LAMBDA",
+      "MAP-DEPENDENTS",
+      "METHOD-FUNCTION",
+      "METHOD-GENERIC-FUNCTION",
+      "METHOD-LAMBDA-LIST",
+      "METHOD-SPECIALIZERS",
+      "READER-METHOD-CLASS",
+      "REMOVE-DEPENDENT",
+      "REMOVE-DIRECT-METHOD",
+      "REMOVE-DIRECT-SUBCLASS",
+      "SET-FUNCALLABLE-INSTANCE-FUNCTION",
+      "SLOT-BOUNDP-USING-CLASS",
+      "SLOT-DEFINITION-ALLOCATION",
+      "SLOT-DEFINITION-INITARGS",
+      "SLOT-DEFINITION-INITFORM",
+      "SLOT-DEFINITION-INITFUNCTION",
+      "SLOT-DEFINITION-LOCATION",
+      "SLOT-DEFINITION-NAME",
+      "SLOT-DEFINITION-READERS",
+      "SLOT-DEFINITION-WRITERS",
+      "SLOT-DEFINITION-TYPE",
+      "SLOT-MAKUNBOUND-USING-CLASS",
+      "SLOT-VALUE-USING-CLASS",
+      "SPECIALIZER-DIRECT-GENERIC-FUNCTIONS",
+      "SPECIALIZER-DIRECT-METHODS",
+      "STANDARD-INSTANCE-ACCESS",
+      "UPDATE-DEPENDENT",
+      "VALIDATE-SUPERCLASS",
+      "WRITER-METHOD-CLASS"
+    ]
+
+    sb_mop_pkg = %ExLisp.Package{
+      name: "SB-MOP",
+      nicknames: ["SB_MOP"],
+      use_list: ["COMMON-LISP"],
+      used_by_list: [],
+      external_symbols: MapSet.new(sb_mop_exports),
+      internal_symbols: MapSet.new()
+    }
+
     sb_ext_exports = [
       "EXIT",
       "QUIT",
@@ -1480,6 +1584,8 @@ defmodule ExLisp.Package do
     save_package(gray_streams_pkg)
     save_package(flexi_streams_pkg)
     save_package(sb_thread_pkg)
+    save_package(sb_pcl_pkg)
+    save_package(sb_mop_pkg)
     save_package(sb_ext_pkg)
     save_package(sb_posix_pkg)
     save_package(sb_sys_pkg)
@@ -2233,13 +2339,22 @@ defmodule ExLisp.Package do
     all_names = shadow ++ shadow_import ++ import_from ++ intern
 
     if length(all_names) != length(Enum.uniq(all_names)) do
-      ExLisp.Condition.error(:program_error, "DEFPACKAGE symbol-name options overlap")
+      duplicates =
+        all_names
+        |> Enum.frequencies()
+        |> Enum.filter(fn {_name, count} -> count > 1 end)
+        |> Enum.map(&elem(&1, 0))
+
+      ExLisp.Condition.error(
+        :program_error,
+        "DEFPACKAGE symbol-name options overlap: #{Enum.join(duplicates, ", ")}"
+      )
     end
 
     exported = defpackage_option_names(option_groups, "EXPORT")
 
     if MapSet.intersection(MapSet.new(exported), MapSet.new(intern)) |> MapSet.size() > 0 do
-      ExLisp.Condition.error(:program_error, "DEFPACKAGE :EXPORT and :INTERN overlap")
+      ExLisp.Condition.error(:program_error, "DEFPACKAGE :EXPORT and :INTERN options overlap")
     end
 
     Enum.each(["SHADOWING-IMPORT-FROM", "IMPORT-FROM"], fn key ->
@@ -2680,7 +2795,7 @@ defmodule ExLisp.Package do
 
     case sym_desig do
       nil ->
-        nil
+        find_package("COMMON-LISP")
 
       :t ->
         find_package("COMMON-LISP")
@@ -2784,10 +2899,12 @@ defmodule ExLisp.Package do
   def register_read_symbol(symbol), do: symbol
 
   defp remember_registered_read_symbol(symbol, package_name) do
-    package = find_package(package_name)
-    name = symbol_to_str(symbol)
+    remembered = Process.get({:exlisp_symbol_package, symbol})
 
-    if package && not String.starts_with?(Atom.to_string(symbol), "#:") do
+    package = find_package(package_name)
+
+    if is_nil(remembered) and not is_nil(package) do
+      name = symbol_to_str(symbol)
       source = find_symbol_package(package, name)
 
       remember_symbol_package(symbol, source)
@@ -2804,18 +2921,22 @@ defmodule ExLisp.Package do
         symbol
 
       qualified_symbol_package(atom_name) ->
-        [package_name, symbol_name] = String.split(atom_name, ".", parts: 2)
-        pkg = find_package!(String.upcase(package_name) |> String.replace("_", "-"))
+        pkg = qualified_symbol_package(atom_name)
+        prefix_length = String.length(pkg.name) + 1
+        symbol_name = String.slice(atom_name, prefix_length..-1//1)
 
-        case find_symbol_in_pkg(string_symbol_name(symbol_name), pkg) do
-          {:found, resolved, _status} ->
-            resolved
+        result =
+          case find_symbol_in_pkg(string_symbol_name(symbol_name), pkg) do
+            {:found, resolved, _status} ->
+              resolved
 
-          :not_found ->
-            name = string_symbol_name(symbol_name)
-            save_package(%{pkg | internal_symbols: MapSet.put(pkg.internal_symbols, name)})
-            symbol_in_package(name, pkg)
-        end
+            :not_found ->
+              name = string_symbol_name(symbol_name)
+              save_package(%{pkg | internal_symbols: MapSet.put(pkg.internal_symbols, name)})
+              symbol_in_package(name, pkg)
+          end
+
+        remember_symbol_package(result, pkg)
 
       true ->
         pkg =

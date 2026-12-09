@@ -52,6 +52,21 @@ defmodule ExLisp.PackageIterationLogicalPathnameTest do
     assert Atom.to_string(qualified) == "#{String.downcase(first)}.#{expected_symbol}"
   end
 
+  test "qualified read symbols preserve dots in package names" do
+    name = "DOTTED.PACKAGE-#{System.unique_integer([:positive])}"
+    ExLisp.Package.make_package(name, use: [])
+    on_exit(fn -> ExLisp.Package.delete_package(name) end)
+
+    symbol = ExLisp.Package.register_read_symbol(:"#{String.downcase(name)}.member")
+
+    assert ExLisp.Package.symbol_package(symbol).name == name
+  end
+
+  test "NIL and T belong to COMMON-LISP" do
+    assert ExLisp.Package.symbol_package(nil).name == "COMMON-LISP"
+    assert ExLisp.Package.symbol_package(:t).name == "COMMON-LISP"
+  end
+
   test "closures fall back to their definition package when the caller package is deleted" do
     name = "DELETED-CALLER-#{System.unique_integer([:positive])}"
     ExLisp.Package.make_package(name, use: [])

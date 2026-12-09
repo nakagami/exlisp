@@ -195,6 +195,11 @@ defmodule QuicklispTest do
     end
   end
 
+  test "closer-mop can load with SBCL feature compatibility" do
+    assert ExLisp.Quicklisp.quickload(:"closer-mop") != nil
+    assert ExLisp.Package.find_package("CLOSER-MOP") != nil
+  end
+
   test "ASDF evaluates macros that generate secondary systems" do
     dir =
       Path.join(System.tmp_dir!(), "exlisp-asdf-generated-#{System.unique_integer([:positive])}")
