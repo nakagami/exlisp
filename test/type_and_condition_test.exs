@@ -88,6 +88,17 @@ defmodule ExLisp.TypeAndConditionTest do
 
       assert result2 == 2
     end
+
+    test "the validates values type specifiers" do
+      assert ExLisp.eval("(multiple-value-list (the (values integer string) (values 1 \"x\")))") ==
+               [1, "x"]
+
+      assert ExLisp.eval("""
+             (handler-case
+               (the (values integer string) (values 1 2))
+               (type-error () :type-error))
+             """) == :type_error
+    end
   end
 
   describe "Condition system and accessors" do

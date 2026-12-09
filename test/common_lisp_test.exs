@@ -71,6 +71,9 @@ defmodule CommonLispTest do
       assert ExLisp.eval("(progn 1 2 3)") == 3
       assert ExLisp.eval("(prog1 1 2 3)") == 1
       assert ExLisp.eval("(prog2 1 2 3)") == 2
+
+      assert ExLisp.eval("(multiple-value-list (prog1 (values 1 2) 3))") == [1, 2]
+      assert ExLisp.eval("(multiple-value-list (prog2 0 (values 1 2) 3))") == [1, 2]
     end
 
     test "and, or" do
@@ -81,6 +84,44 @@ defmodule CommonLispTest do
       assert ExLisp.eval("(or)") == nil
       assert ExLisp.eval("(or nil 2 3)") == 2
       assert ExLisp.eval("(or nil nil)") == nil
+      assert ExLisp.eval("(multiple-value-list (and (values nil 2) 3))") == [nil, 2]
+      assert ExLisp.eval("(multiple-value-list (or (values 1 2) 3))") == [1, 2]
+    end
+
+    test "cond preserves multiple values from a bodyless true clause" do
+      assert ExLisp.eval("(multiple-value-list (cond ((values t 9))))") == [:t, 9]
+    end
+
+    test "load-time-value preserves multiple values" do
+      assert ExLisp.eval("(multiple-value-list (load-time-value (values 1 2)))") == [1, 2]
+    end
+
+    test "malformed special forms signal program errors" do
+      result =
+        ExLisp.eval("""
+        (list
+          (handler-case (quote) (program-error () :quote-error))
+          (handler-case (if) (program-error () :if-error))
+          (handler-case (prog1) (program-error () :prog1-error))
+          (handler-case (let 1 2) (program-error () :let-error))
+          (handler-case (defun) (program-error () :defun-error))
+          (handler-case (block) (program-error () :block-error))
+          (handler-case (return-from) (program-error () :return-from-error))
+          (handler-case (catch) (program-error () :catch-error))
+          (handler-case (the integer) (program-error () :the-error)))
+        """)
+
+      assert result == [
+               :quote_error,
+               :if_error,
+               :prog1_error,
+               :let_error,
+               :defun_error,
+               :block_error,
+               :return_from_error,
+               :catch_error,
+               :the_error
+             ]
     end
 
     test "lambda and funcall and apply" do

@@ -689,8 +689,8 @@ defmodule ExLisp.Evaluator do
       # Special operators & special forms
       op when op in [:quote, :_cl_quote_] ->
         case args do
-          [quoted_node | _] -> eval_quote_node(quoted_node)
-          _ -> nil
+          [quoted_node] -> eval_quote_node(quoted_node)
+          _ -> special_form_program_error(:quote)
         end
 
       op when op in [:function, :_cl_function_] ->
@@ -702,42 +702,48 @@ defmodule ExLisp.Evaluator do
       op when op in [:prog1, :_cl_prog1_] ->
         case args do
           [first | rest] ->
-            res = eval(first, env) |> Builtins.unwrap_mv_primary()
+            res = eval(first, env)
             eval_progn(rest, env)
             res
 
           [] ->
-            nil
+            special_form_program_error(:prog1)
         end
 
       op when op in [:prog2, :_cl_prog2_] ->
         case args do
           [first, second | rest] ->
             eval(first, env)
-            res = eval(second, env) |> Builtins.unwrap_mv_primary()
+            res = eval(second, env)
             eval_progn(rest, env)
             res
 
           _ ->
-            nil
+            special_form_program_error(:prog2)
         end
 
       op when op in [:if, :_cl_if_] ->
         case args do
-          [test_node, then_node | else_nodes] ->
+          [test_node, then_node] ->
             test_val = eval(test_node, env) |> Builtins.unwrap_mv_primary()
 
             if Builtins.truthy?(test_val) do
               eval(then_node, env)
             else
-              case else_nodes do
-                [else_node | _] -> eval(else_node, env)
-                [] -> nil
-              end
+              nil
+            end
+
+          [test_node, then_node, else_node] ->
+            test_val = eval(test_node, env) |> Builtins.unwrap_mv_primary()
+
+            if Builtins.truthy?(test_val) do
+              eval(then_node, env)
+            else
+              eval(else_node, env)
             end
 
           _ ->
-            nil
+            special_form_program_error(:if)
         end
 
       op when op in [:when, :_cl_when_] ->
@@ -747,7 +753,7 @@ defmodule ExLisp.Evaluator do
             if Builtins.truthy?(test_val), do: eval_progn(body, env), else: nil
 
           _ ->
-            nil
+            special_form_program_error(:when)
         end
 
       op when op in [:unless, :_cl_unless_] ->
@@ -782,9 +788,11 @@ defmodule ExLisp.Evaluator do
         eval_or(args, env)
 
       op when op in [:let, :_cl_let_] ->
+        validate_bindings_form!(:let, args)
         eval_let(args, env)
 
       op when op in [:"let*", :_cl_let_star_, :let_star] ->
+        validate_bindings_form!(:"let*", args)
         eval_let_star(args, env)
 
       op when op in [:setq, :_cl_setq_] ->
@@ -851,7 +859,7 @@ defmodule ExLisp.Evaluator do
             var_sym
 
           _ ->
-            nil
+            special_form_program_error(:defvar)
         end
 
       op when op in [:defparameter, :_cl_defparameter_, :defconstant, :_cl_defconstant_] ->
@@ -916,7 +924,7 @@ defmodule ExLisp.Evaluator do
             fun_sym
 
           _ ->
-            nil
+            special_form_program_error(:defun)
         end
 
       op when op in [:defmacro, :_cl_defmacro_] ->
@@ -981,31 +989,32 @@ defmodule ExLisp.Evaluator do
             end
 
           _ ->
-            nil
+            special_form_program_error(:block)
         end
 
       op when op in [:return_from, :_cl_return_from_] ->
         case args do
-          [name_node | val_nodes] ->
+          [name_node] ->
+            block_name = LispBeam.extract_symbol_name(name_node)
+
+            case Map.get(env, {:block, block_name}) do
+              nil -> throw({:lisp_return, block_name, nil})
+              tag -> throw({:block_return, tag, nil})
+            end
+
+          [name_node, val_node] ->
             block_name = LispBeam.extract_symbol_name(name_node)
 
             case Map.get(env, {:block, block_name}) do
               nil ->
-                throw({:lisp_return, block_name, eval_progn(val_nodes, env)})
+                throw({:lisp_return, block_name, eval(val_node, env)})
 
               tag ->
-                val =
-                  case val_nodes do
-                    [] -> nil
-                    [single] -> eval(single, env)
-                    _ -> eval_progn(val_nodes, env)
-                  end
-
-                throw({:block_return, tag, val})
+                throw({:block_return, tag, eval(val_node, env)})
             end
 
           _ ->
-            nil
+            special_form_program_error(:return_from)
         end
 
       op when op in [:return, :_cl_return_] ->
@@ -1315,7 +1324,7 @@ defmodule ExLisp.Evaluator do
             end
 
           _ ->
-            nil
+            special_form_program_error(:catch)
         end
 
       op when op in [:throw, :_cl_throw_] ->
@@ -1377,8 +1386,9 @@ defmodule ExLisp.Evaluator do
 
       op when op in [:load_time_value, :_cl_load_time_value_, :"load-time-value"] ->
         case args do
-          [form | _] -> eval(form, env) |> Builtins.unwrap_mv_primary()
-          _ -> nil
+          [form] -> eval(form, env)
+          [form, _read_only_p] -> eval(form, env)
+          _ -> special_form_program_error(:"load-time-value")
         end
 
       op when op in [:ignore_errors, :_cl_ignore_errors_, :"ignore-errors"] ->
@@ -1533,20 +1543,16 @@ defmodule ExLisp.Evaluator do
 
       op when op in [:the, :_cl_the_] ->
         case args do
-          [typespec_node, val_node | _] ->
+          [typespec_node, val_node] ->
             val = eval(val_node, env)
-            unwrapped = Builtins.unwrap_mv_primary(val)
             typespec = eval_quote_node(typespec_node)
 
-            unless Builtins.truthy?(ExLisp.Type.typep(unwrapped, typespec)) do
-              raise RuntimeError,
-                    "The value #{inspect(unwrapped)} is not of type #{inspect(typespec)}"
-            end
+            validate_the_result!(val, typespec)
 
             val
 
           _ ->
-            nil
+            special_form_program_error(:the)
         end
 
       op when op in [:deftype, :_cl_deftype_] ->
@@ -2062,7 +2068,7 @@ defmodule ExLisp.Evaluator do
 
     if Builtins.truthy?(test_val) do
       if body_nodes == [] do
-        test_val
+        test_res
       else
         eval_progn(body_nodes, env)
       end
@@ -2191,7 +2197,7 @@ defmodule ExLisp.Evaluator do
     if Builtins.truthy?(val) do
       eval_and(rest, env)
     else
-      nil
+      res
     end
   end
 
@@ -2203,7 +2209,7 @@ defmodule ExLisp.Evaluator do
     val = Builtins.unwrap_mv_primary(res)
 
     if Builtins.truthy?(val) do
-      val
+      res
     else
       eval_or(rest, env)
     end
@@ -5624,7 +5630,7 @@ defmodule ExLisp.Evaluator do
       )
       when op in ["load-time-value", "load_time_value", "LOAD-TIME-VALUE", "LOAD_TIME_VALUE"] do
     case args do
-      [form | _] -> {:lit, eval(form, env) |> Builtins.unwrap_mv_primary()}
+      [form | _] -> {:lit, eval(form, env)}
       _ -> {:list, pos, [{:id, op_pos, [op]}]}
     end
   end
@@ -5645,6 +5651,52 @@ defmodule ExLisp.Evaluator do
   end
 
   def prepare_load_time_value(other, _env), do: other
+
+  defp validate_the_result!(val, [:values | specs]) do
+    values = extract_values(val)
+
+    unless values_typespec_match?(values, specs) do
+      ExLisp.Condition.error(:type_error, datum: val, expected_type: [:values | specs])
+    end
+  end
+
+  defp validate_the_result!(val, typespec) do
+    unwrapped = Builtins.unwrap_mv_primary(val)
+
+    unless ExLisp.Type.typep(unwrapped, typespec) do
+      ExLisp.Condition.error(:type_error, datum: unwrapped, expected_type: typespec)
+    end
+  end
+
+  defp values_typespec_match?(values, specs), do: match_values_types(values, specs, :required)
+
+  defp match_values_types([], [], _mode), do: true
+  defp match_values_types([], [:"&optional" | _], :required), do: true
+  defp match_values_types([], [:"&rest", _], mode) when mode in [:required, :optional], do: true
+  defp match_values_types(_values, [], _mode), do: false
+
+  defp match_values_types(values, [:"&optional" | specs], :required),
+    do: match_values_types(values, specs, :optional)
+
+  defp match_values_types(values, [:"&rest", spec], _mode),
+    do: Enum.all?(values, &ExLisp.Type.typep(&1, spec))
+
+  defp match_values_types([], _specs, :required), do: false
+  defp match_values_types([], _specs, :optional), do: true
+
+  defp match_values_types([value | values], [spec | specs], mode) do
+    ExLisp.Type.typep(value, spec) and match_values_types(values, specs, mode)
+  end
+
+  defp validate_bindings_form!(_name, [bindings | _]) when is_list(bindings), do: :ok
+
+  defp validate_bindings_form!(_name, [{:list, _, _bindings} | _]), do: :ok
+
+  defp validate_bindings_form!(name, _args), do: special_form_program_error(name)
+
+  defp special_form_program_error(name) do
+    ExLisp.Condition.error(:program_error, "Malformed #{String.upcase(to_string(name))} form")
+  end
 
   defp body_has_block_return?([], _block_name), do: false
 

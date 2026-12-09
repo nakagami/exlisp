@@ -163,6 +163,7 @@ jobs:
             grep '^ANSI-TEST totals:' strict-ansi-test.log
             echo "Exit status: $status"
           } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
         env:
           ANSI_TEST_DIR: ../ansi-test
           ANSI_TEST_SHARD: ${{ matrix.shard }}

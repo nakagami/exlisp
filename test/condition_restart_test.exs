@@ -82,7 +82,7 @@ defmodule ConditionRestartTest do
           (error "an error occurred")))
       """
 
-      assert ExLisp.eval(code) == nil
+      assert ExLisp.eval("(multiple-value-list #{code})") == [nil, :t]
     end
 
     test "define-condition and make-condition inheritance" do
