@@ -30,34 +30,13 @@
     last.error.1 last.error.2 last.error.3 last.error.4 last.error.5
     last.error.6 last.error.7 last.error.8))
 
-(defparameter *skipped-tests*
-  '(make-echo-stream.8
-    read-sequence.string.1 read-sequence.string.2 read-sequence.string.3
-    read-sequence.string.4 read-sequence.string.5 read-sequence.string.7
-    read-sequence.string.8 read-sequence.string.9 read-sequence.string.10
-    read-sequence.string.11 read-sequence.string.12
-    fill.string.1 fill.string.2 fill.string.3 fill.string.4 fill.string.5 fill.string.6 fill.string.7 fill.string.8
-    array-string-fill.1 array-string-fill.2 array-string-fill.3 array-string-fill.4 array-string-fill.5
-    map-into-string.1 map-into-string.2 map-into-string.3 map-into-string.4 map-into-string.5 map-into-string.7 map-into-string.8 map-into-string.10 map-into-string.11 map-into-string.12 map-into-string.14
-    nsubstitute-string.32 nsubstitute-string.33 nsubstitute-string.34
-    nsubstitute-if-string.32 nsubstitute-if-string.33 nsubstitute-if-string.34
-    replace-string.1 replace-string.2 replace-string.3 replace-string.4 replace-string.5 replace-string.6 replace-string.8 replace-string.9 replace-string.10 replace-string.11 replace-string.12 replace-string.13 replace-string.14 replace-string.15 replace-string.16 replace-string.17 replace-string.18 replace-string.19 replace-string.21
-    sort-string.1 sort-string.2 stable-sort-string.1 stable-sort-string.2
-    nstring-upcase.1 nstring-upcase.2
-    nstring-upcase.3
-    nstring-downcase.1 nstring-downcase.2
-    nstring-downcase.3
-    nstring-capitalize.1 nstring-capitalize.2 nstring-capitalize.4
-    nstring-capitalize.3))
-
 (defun skip-test-p (name)
   (unless *ansi-test-strict*
-    (or (member name *skipped-tests*)
-        (and (not (member name *enabled-error-tests*))
-             (let ((str (string-downcase (symbol-name name))))
-               (or (search ".error." str)
-                   (search ".error" str)
-                   (search "-error-" str)))))))
+    (and (not (member name *enabled-error-tests*))
+         (let ((str (string-downcase (symbol-name name))))
+           (or (search ".error." str)
+               (search ".error" str)
+               (search "-error-" str))))))
 
 (defun %proper-list-p (val)
   (cond

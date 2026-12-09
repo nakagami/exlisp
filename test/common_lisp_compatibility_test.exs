@@ -716,17 +716,26 @@ defmodule ExLisp.CommonLispCompatibilityTest do
            """) == [1, 0, 0]
   end
 
-  test "strict ANSI harness mode does not skip known compatibility gaps" do
+  test "strict ANSI harness mode does not skip error cases" do
     ExLisp.load_file(Path.expand("../examples/ansi_test_harness.lisp", __DIR__))
     ExLisp.Package.set_current_package("CL-TEST")
 
     assert ExLisp.eval("""
            (list
              (let ((*ansi-test-strict* nil))
-               (if (skip-test-p 'make-echo-stream.8) t nil))
+               (if (skip-test-p 'unimplemented.error.1) t nil))
              (let ((*ansi-test-strict* t))
-               (if (skip-test-p 'make-echo-stream.8) t nil)))
+               (if (skip-test-p 'unimplemented.error.1) t nil)))
            """) == [:t, nil]
+  end
+
+  test "ANSI harness no longer skips previously known compatibility gaps" do
+    ExLisp.load_file(Path.expand("../examples/ansi_test_harness.lisp", __DIR__))
+    ExLisp.Package.set_current_package("CL-TEST")
+
+    assert ExLisp.eval("""
+           (if (skip-test-p 'make-echo-stream.8) t nil)
+           """) == nil
   end
 
   test "destructive string operations preserve aliases" do

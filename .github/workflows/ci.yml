@@ -101,66 +101,17 @@ jobs:
           git -C ../ansi-test checkout --detach FETCH_HEAD
 
       - name: Run ANSI test shard
-        run: mix run run_ansi_test.exs
-        env:
-          ANSI_TEST_DIR: ../ansi-test
-          ANSI_TEST_SHARD: ${{ matrix.shard }}
-          ANSI_TEST_SHARDS: 8
-
-  ansi-test-strict:
-    name: ANSI strict tests (${{ matrix.shard }}/8)
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    env:
-      ANSI_TEST_REF: b9536e286dcff1c221c8aa8aa235e45d1cfc4b4b
-
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Set up Elixir and Erlang/OTP
-        uses: erlef/setup-beam@v1
-        with:
-          otp-version: '27.x'
-          elixir-version: '1.18.x'
-
-      - name: Restore dependencies cache
-        uses: actions/cache@v5
-        with:
-          path: |
-            deps
-            _build
-          key: ${{ runner.os }}-mix-27.x-1.18.x-${{ hashFiles('**/mix.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-mix-27.x-1.18.x-
-
-      - name: Install dependencies
-        run: mix deps.get
-
-      - name: Clone ANSI tests
-        run: |
-          git init ../ansi-test
-          git -C ../ansi-test remote add origin https://github.com/sbcl/ansi-test.git
-          git -C ../ansi-test fetch --depth 1 origin "$ANSI_TEST_REF"
-          git -C ../ansi-test checkout --detach FETCH_HEAD
-
-      - name: Run strict ANSI test shard
         run: |
           set +e
-          mix run run_ansi_test.exs 2>&1 | tee strict-ansi-test.log
+          mix run run_ansi_test.exs 2>&1 | tee ansi-test.log
           status=${PIPESTATUS[0]}
           set -e
-          if ! grep -q '^ANSI-TEST totals:' strict-ansi-test.log; then
+          if ! grep -q '^ANSI-TEST totals:' ansi-test.log; then
             exit "$status"
           fi
           {
-            echo "### Strict ANSI-TEST shard ${{ matrix.shard }}"
-            grep '^ANSI-TEST totals:' strict-ansi-test.log
+            echo "### ANSI-TEST shard ${{ matrix.shard }}"
+            grep '^ANSI-TEST totals:' ansi-test.log
             echo "Exit status: $status"
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
