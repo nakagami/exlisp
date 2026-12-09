@@ -1229,7 +1229,9 @@ defmodule ExLisp.Package do
           "SPLIT",
           "REGEX-REPLACE",
           "REGEX-REPLACE-ALL",
-          "QUOTE-META-CHARS"
+          "QUOTE-META-CHARS",
+          "WITH-REBINDING",
+          "*STANDARD-OPTIMIZE-SETTINGS*"
         ]),
       internal_symbols: MapSet.new()
     }
@@ -1378,6 +1380,7 @@ defmodule ExLisp.Package do
           "MAKE-IN-MEMORY-INPUT-STREAM",
           "MAKE-IN-MEMORY-OUTPUT-STREAM",
           "GET-OUTPUT-STREAM-SEQUENCE",
+          "MAKE-FLEXI-STREAM",
           "STRING-TO-OCTETS",
           "OCTETS-TO-STRING"
         ]),

@@ -8,6 +8,7 @@ defmodule ExLisp.FlexiStreamsCompat do
     %{
       make_in_memory_input_stream: &make_in_memory_input_stream/1,
       make_in_memory_output_stream: &make_in_memory_output_stream/1,
+      make_flexi_stream: &make_flexi_stream/1,
       get_output_stream_sequence: &get_output_stream_sequence/1,
       vector_stream_vector: &vector_stream_vector/1
     }
@@ -43,6 +44,8 @@ defmodule ExLisp.FlexiStreamsCompat do
       Keyword.get(options, :element_type, [:unsigned_byte, 8])
     )
   end
+
+  defp make_flexi_stream([stream | _options]), do: stream
 
   defp get_output_stream_sequence([stream | _]) do
     bytes = ExLisp.Stream.memory_stream_bytes(stream)

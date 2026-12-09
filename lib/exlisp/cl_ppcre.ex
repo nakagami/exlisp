@@ -4,6 +4,7 @@ defmodule ExLisp.CLPPCRE do
   def install do
     ExLisp.Package.ensure_tables()
     package = ExLisp.Package.find_package!("CL-PPCRE")
+    install_macros(package)
 
     functions = %{
       scan: &scan/1,
@@ -32,6 +33,34 @@ defmodule ExLisp.CLPPCRE do
     end)
 
     :t
+  end
+
+  defp install_macros(package) do
+    previous_package = ExLisp.Package.current_package()
+    ExLisp.Package.set_current_package(package)
+
+    try do
+      ExLisp.eval("""
+      (progn
+        (defparameter *standard-optimize-settings* nil)
+        (defmacro with-unique-names ((&rest bindings) &body body)
+          `(let ,(mapcar (lambda (binding)
+                          (if (consp binding)
+                              (destructuring-bind (var x) binding
+                                `(,var (gensym ,(etypecase x
+                                                  (symbol (symbol-name x))
+                                                  (character (string x))
+                                                  (string x)))))
+                              `(,binding (gensym ,(symbol-name binding)))))
+                        bindings)
+             ,@body))
+        (defmacro with-rebinding (bindings &body body)
+          `(let ,(mapcar (lambda (binding) (list binding binding)) bindings)
+             ,@body)))
+      """)
+    after
+      ExLisp.Package.set_current_package(previous_package)
+    end
   end
 
   def create_scanner(pattern) when is_list(pattern), do: compile_pattern(hd(pattern))
@@ -100,16 +129,22 @@ defmodule ExLisp.CLPPCRE do
   end
 
   def regex_replace([pattern, target, replacement | opts]) do
-    Regex.replace(compile_pattern(pattern), target, replace_lisp_args(replacement),
-      global: false,
-      opts: parse_options(opts)
+    replace_matches(
+      compile_pattern(pattern),
+      target,
+      replacement,
+      false,
+      parse_options(opts)
     )
   end
 
   def regex_replace_all([pattern, target, replacement | opts]) do
-    Regex.replace(compile_pattern(pattern), target, replace_lisp_args(replacement),
-      global: true,
-      opts: parse_options(opts)
+    replace_matches(
+      compile_pattern(pattern),
+      target,
+      replacement,
+      true,
+      parse_options(opts)
     )
   end
 
@@ -159,6 +194,51 @@ defmodule ExLisp.CLPPCRE do
     _ -> []
   end
 
-  defp replace_lisp_args(replacement) when is_binary(replacement), do: replacement
-  defp replace_lisp_args(replacement), do: ExLisp.Builtins.to_string_val(replacement)
+  defp replace_matches(regex, target, replacement, global, opts)
+       when is_binary(replacement) do
+    Regex.replace(regex, target, replacement, global: global, opts: opts)
+  end
+
+  defp replace_matches(regex, target, replacement, global, opts) do
+    matches =
+      Regex.scan(regex, target, return: :index, capture: :all, opts: opts)
+      |> maybe_first_match(global)
+
+    {parts, offset} =
+      Enum.reduce(matches, {[], 0}, fn [whole | captures], {parts, offset} ->
+        {start, length} = whole
+
+        args =
+          [binary_part(target, start, length) | capture_values(target, captures)]
+
+        value =
+          replacement
+          |> ExLisp.Builtins.invoke_fn(args)
+          |> ExLisp.Builtins.to_string_val()
+
+        {[
+           value,
+           binary_part(target, offset, start - offset)
+           | parts
+         ], start + length}
+      end)
+
+    [
+      binary_part(target, offset, byte_size(target) - offset)
+      | parts
+    ]
+    |> Enum.reverse()
+    |> IO.iodata_to_binary()
+  end
+
+  defp maybe_first_match([], _global), do: []
+  defp maybe_first_match([match | _], false), do: [match]
+  defp maybe_first_match(matches, true), do: matches
+
+  defp capture_values(target, captures) do
+    Enum.map(captures, fn
+      {-1, 0} -> nil
+      {start, length} -> binary_part(target, start, length)
+    end)
+  end
 end

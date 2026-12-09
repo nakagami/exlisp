@@ -428,6 +428,22 @@ defmodule QuicklispTest do
     assert ExLisp.eval("(cl-ppcre:all-matches-as-strings \"a+\" \"caaada\")") ==
              ["aaa", "a"]
 
+    assert ExLisp.eval("""
+           (cl-ppcre:regex-replace-all
+             "a+" "baacaa" (lambda (whole) "x"))
+           """) == "bxcx"
+
+    assert ExLisp.eval("""
+           (cl-ppcre:regex-replace-all
+             "(a)(b)" "zabzab"
+             (lambda (whole a b) (concatenate 'string b a)))
+           """) == "zbazba"
+
+    assert ExLisp.eval("""
+           (let ((x 1))
+             (list (cl-ppcre:with-rebinding (x) (setf x 2) x) x))
+           """) == [2, 1]
+
     assert ExLisp.eval("(ql:quickload :quri)") != nil
     assert ExLisp.eval("(quri:url-encode \"a b\")") == "a%20b"
 
@@ -533,6 +549,11 @@ defmodule QuicklispTest do
              (flexi-streams:get-output-stream-sequence stream))
            """)
            |> ExLisp.Builtins.seq_to_list() == [10, 20]
+
+    assert ExLisp.eval("""
+           (let ((stream (flexi-streams:make-in-memory-input-stream #(1))))
+             (eq stream (flexi-streams:make-flexi-stream stream)))
+           """) == :t
   end
 
   test "trivial-gray-streams dispatches read operations for custom CLOS streams" do
