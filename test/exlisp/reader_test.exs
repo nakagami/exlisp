@@ -33,5 +33,18 @@ defmodule ExLisp.ReaderTest do
       assert Enum.at(expressions, 0) =~ "defparameter greeting"
       assert Enum.at(expressions, 1) =~ "defun say_hi"
     end
+
+    test "keeps reader conditionals attached across trailing comments" do
+      input = """
+      #+missing ;; implementation-specific form
+      (ignored)
+      (kept)
+      """
+
+      assert Reader.split_expressions(input) == [
+               "#+missing (ignored)",
+               "(kept)"
+             ]
+    end
   end
 end

@@ -35,6 +35,17 @@ defmodule QuicklispTest do
     end
   end
 
+  test "environment reset reloads dependency systems instead of trusting stale state" do
+    assert ExLisp.Quicklisp.quickload(:alexandria) != nil
+    assert ExLisp.Env.has_fun?(:clamp)
+
+    ExLisp.Env.reset()
+
+    refute ExLisp.Env.has_fun?(:clamp)
+    assert ExLisp.Quicklisp.quickload(:alexandria) != nil
+    assert ExLisp.Env.has_fun?(:clamp)
+  end
+
   test "ASDF propagates component parse and evaluation errors" do
     dir = Path.join(System.tmp_dir!(), "exlisp-asdf-errors-#{System.unique_integer([:positive])}")
     File.mkdir_p!(dir)

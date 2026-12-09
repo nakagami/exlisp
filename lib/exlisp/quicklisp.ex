@@ -28,6 +28,16 @@ defmodule ExLisp.Quicklisp do
     Path.join(quicklisp_dir(), "software")
   end
 
+  @doc false
+  def reset_loaded_systems do
+    case :ets.whereis(@loaded_table) do
+      :undefined -> :ok
+      _table -> :ets.delete_all_objects(@loaded_table)
+    end
+
+    :ok
+  end
+
   @doc """
   Downloads, resolves dependencies, and loads the specified system (single or list).
   Equivalent to Common Lisp `(ql:quickload :system-name)`.

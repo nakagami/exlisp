@@ -120,8 +120,20 @@ defmodule ExLisp.Reader do
   end
 
   # End comment on newline
-  defp scan([?\n | rest], [], false, true, 0, _current, acc) do
-    scan(rest, [], false, false, 0, [], acc)
+  defp scan([?\n | rest], [], false, true, 0, current, acc) do
+    chunk = current |> Enum.reverse() |> List.to_string() |> String.trim()
+
+    if incomplete_prefix?(chunk) do
+      next_current =
+        case current do
+          [ws | _] when ws in [?\s, ?\t, ?\n, ?\r] -> current
+          _ -> [?\s | current]
+        end
+
+      scan(rest, [], false, false, 0, next_current, acc)
+    else
+      scan(rest, [], false, false, 0, [], acc)
+    end
   end
 
   defp scan([?\n | rest], stack, false, true, 0, current, acc) do
@@ -130,7 +142,13 @@ defmodule ExLisp.Reader do
 
   # Skip chars inside comment
   defp scan([c | rest], stack, false, true, 0, current, acc) do
-    scan(rest, stack, false, true, 0, [c | current], acc)
+    chunk = current |> Enum.reverse() |> List.to_string() |> String.trim()
+
+    if stack == [] and incomplete_prefix?(chunk) do
+      scan(rest, stack, false, true, 0, current, acc)
+    else
+      scan(rest, stack, false, true, 0, [c | current], acc)
+    end
   end
 
   # String escape
@@ -152,10 +170,15 @@ defmodule ExLisp.Reader do
   defp scan([?; | rest], [], false, false, 0, current, acc) do
     chunk = current |> Enum.reverse() |> List.to_string() |> String.trim()
 
-    if chunk != "" do
-      scan(rest, [], false, true, 0, [], [chunk | acc])
-    else
-      scan(rest, [], false, true, 0, [], acc)
+    cond do
+      chunk == "" ->
+        scan(rest, [], false, true, 0, [], acc)
+
+      incomplete_prefix?(chunk) ->
+        scan(rest, [], false, true, 0, current, acc)
+
+      true ->
+        scan(rest, [], false, true, 0, [], [chunk | acc])
     end
   end
 

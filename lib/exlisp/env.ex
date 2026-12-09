@@ -127,6 +127,7 @@ defmodule ExLisp.Env do
     end
 
     ExLisp.CLOS.reset()
+    ExLisp.Quicklisp.reset_loaded_systems()
     bump_fun_revision()
     bump_macro_revision()
 
