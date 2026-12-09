@@ -104,6 +104,8 @@ defmodule ExLisp.Readtable do
 
   def set_macro_character(char, function, non_terminating_p \\ nil, readtable \\ nil) do
     {:readtable, tid} = resolve_rt(readtable)
+    validate_character!(char)
+    validate_function_designator!(function)
     char_code = to_char_code(char)
     non_term = non_terminating_p not in [nil, false, nil]
 
@@ -126,6 +128,7 @@ defmodule ExLisp.Readtable do
 
   def get_macro_character(char, readtable \\ nil) do
     {:readtable, tid} = resolve_rt(readtable)
+    validate_character!(char)
     char_code = to_char_code(char)
 
     [{:macros, mac}] = :ets.lookup(tid, :macros)
@@ -363,6 +366,20 @@ defmodule ExLisp.Readtable do
   end
 
   defp to_char_code(_), do: ??
+
+  defp validate_character!(%ExLisp.Character{}), do: :ok
+
+  defp validate_character!(char) do
+    ExLisp.Condition.error(:type_error, datum: char, expected_type: :character)
+  end
+
+  defp validate_function_designator!(function)
+       when is_function(function) or is_atom(function) or is_struct(function, ExLisp.Closure),
+       do: :ok
+
+  defp validate_function_designator!(function) do
+    ExLisp.Condition.error(:type_error, datum: function, expected_type: :function_designator)
+  end
 
   defp char_upcase(c) when c >= ?a and c <= ?z, do: c - 32
   defp char_upcase(c), do: c

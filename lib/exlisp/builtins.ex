@@ -6004,8 +6004,26 @@ defmodule ExLisp.Builtins do
   end
 
   def remove(item, seq), do: remove([item, seq])
-  def delete(args) when is_list(args), do: remove(args)
-  def delete(item, seq), do: remove([item, seq])
+
+  defp register_destructive_result([_predicate, seq | _], result) do
+    cond do
+      is_list(seq) and is_list(result) ->
+        ExLisp.MutableCons.replace(seq, result)
+
+      is_binary(seq) and is_binary(result) ->
+        ExLisp.MutableString.replace(seq, result)
+
+      true ->
+        result
+    end
+  end
+
+  def delete(args) when is_list(args) do
+    result = remove(args)
+    register_destructive_result(args, result)
+  end
+
+  def delete(item, seq), do: delete([item, seq])
 
   def remove_if(args) when is_list(args) do
     case args do
@@ -6029,8 +6047,13 @@ defmodule ExLisp.Builtins do
   end
 
   def remove_if(predicate, seq), do: remove_if([predicate, seq])
-  def delete_if(args) when is_list(args), do: remove_if(args)
-  def delete_if(predicate, seq), do: remove_if([predicate, seq])
+
+  def delete_if(args) when is_list(args) do
+    result = remove_if(args)
+    register_destructive_result(args, result)
+  end
+
+  def delete_if(predicate, seq), do: delete_if([predicate, seq])
 
   def remove_if_not(args) when is_list(args) do
     case args do
@@ -6051,8 +6074,13 @@ defmodule ExLisp.Builtins do
   end
 
   def remove_if_not(predicate, seq), do: remove_if_not([predicate, seq])
-  def delete_if_not(args) when is_list(args), do: remove_if_not(args)
-  def delete_if_not(predicate, seq), do: remove_if_not([predicate, seq])
+
+  def delete_if_not(args) when is_list(args) do
+    result = remove_if_not(args)
+    register_destructive_result(args, result)
+  end
+
+  def delete_if_not(predicate, seq), do: delete_if_not([predicate, seq])
 
   defp do_substitute_elements(newitem, seq, match_fn, opts) do
     list = seq_to_list(seq)
@@ -7289,9 +7317,6 @@ defmodule ExLisp.Builtins do
       match?(%ExLisp.Character{}, val) ->
         to_string(val)
 
-      is_integer(val) and val >= 0 and val <= 0x10FFFF ->
-        List.to_string([val])
-
       match?({:array, [_len], _tid}, val) ->
         to_string_val(val)
 
@@ -7376,6 +7401,8 @@ defmodule ExLisp.Builtins do
         end1 = Keyword.get(opts, :end1, len1) || len1
         start2 = Keyword.get(opts, :start2, 0) || 0
         end2 = Keyword.get(opts, :end2, len2) || len2
+        check_start_end!(start1, end1, len1)
+        check_start_end!(start2, end2, len2)
 
         sub_chars1 = Enum.slice(chars1, start1, max(0, end1 - start1))
         sub_chars2 = Enum.slice(chars2, start2, max(0, end2 - start2))
@@ -7439,6 +7466,7 @@ defmodule ExLisp.Builtins do
         len = length(chars)
         start_idx = Keyword.get(opts, :start, 0) || 0
         end_idx = Keyword.get(opts, :end, len) || len
+        check_start_end!(start_idx, end_idx, len)
 
         transformed =
           chars
@@ -7469,6 +7497,7 @@ defmodule ExLisp.Builtins do
         len = length(chars)
         start_idx = Keyword.get(opts, :start, 0) || 0
         end_idx = Keyword.get(opts, :end, len) || len
+        check_start_end!(start_idx, end_idx, len)
 
         transformed =
           chars
@@ -7499,6 +7528,7 @@ defmodule ExLisp.Builtins do
         len = length(chars)
         start_idx = Keyword.get(opts, :start, 0) || 0
         end_idx = Keyword.get(opts, :end, len) || len
+        check_start_end!(start_idx, end_idx, len)
 
         {transformed, _in_word} =
           Enum.reduce(Enum.with_index(chars), {[], false}, fn {c, idx}, {acc, in_word} ->
@@ -7533,6 +7563,7 @@ defmodule ExLisp.Builtins do
         len = length(arr)
         start_idx = Keyword.get(opts, :start, 0) || 0
         end_idx = Keyword.get(opts, :end, len) || len
+        check_start_end!(start_idx, end_idx, len)
 
         for i <- start_idx..(end_idx - 1)//1 do
           c = aref([arr, i])
@@ -7564,6 +7595,7 @@ defmodule ExLisp.Builtins do
         len = length(arr)
         start_idx = Keyword.get(opts, :start, 0) || 0
         end_idx = Keyword.get(opts, :end, len) || len
+        check_start_end!(start_idx, end_idx, len)
 
         for i <- start_idx..(end_idx - 1)//1 do
           c = aref([arr, i])
@@ -7595,6 +7627,7 @@ defmodule ExLisp.Builtins do
         len = length(arr)
         start_idx = Keyword.get(opts, :start, 0) || 0
         end_idx = Keyword.get(opts, :end, len) || len
+        check_start_end!(start_idx, end_idx, len)
 
         if start_idx < end_idx do
           Enum.reduce(start_idx..(end_idx - 1)//1, false, fn i, in_w ->
@@ -7761,20 +7794,34 @@ defmodule ExLisp.Builtins do
   def char(str, idx) when is_integer(idx) and idx >= 0 do
     cond do
       is_binary(str) ->
-        case String.at(str, idx) do
-          nil -> nil
-          <<char_code::utf8>> -> ExLisp.Character.new(char_code)
+        chars = String.to_charlist(str)
+
+        case Enum.at(chars, idx) do
+          nil ->
+            ExLisp.Condition.error(:type_error,
+              datum: idx,
+              expected_type: [:integer, 0, length(chars) - 1]
+            )
+
+          code ->
+            ExLisp.Character.new(code)
         end
 
-      match?({:array, _, _}, str) ->
+      match?({:array, [_], _}, str) ->
         aref([str, idx])
 
       true ->
-        nil
+        ExLisp.Condition.error(:type_error, datum: str, expected_type: :string)
     end
   end
 
-  def char(_, _), do: nil
+  def char(str, idx) do
+    unless is_integer(idx) and idx >= 0 do
+      ExLisp.Condition.error(:type_error, datum: idx, expected_type: [:integer, 0])
+    end
+
+    ExLisp.Condition.error(:type_error, datum: str, expected_type: :string)
+  end
 
   def schar(str, idx), do: char(str, idx)
 
@@ -8019,66 +8066,113 @@ defmodule ExLisp.Builtins do
   end
 
   def char_equal([]), do: arity_program_error("char-equal")
-  def char_equal([_]), do: :t
+
+  def char_equal([char]) do
+    char_code(char)
+    :t
+  end
 
   def char_equal([first | rest]) do
     c1 = char_upcase(first)
     Enum.all?(rest, fn c -> char_upcase(c) == c1 end) |> lisp_bool()
   end
 
-  def char_equal(_c), do: :t
+  def char_equal(c) do
+    char_code(c)
+    :t
+  end
+
   def char_equal(c1, c2), do: char_equal([c1, c2])
 
   def char_not_equal([]), do: arity_program_error("char-not-equal")
-  def char_not_equal([_]), do: :t
+
+  def char_not_equal([char]) do
+    char_code(char)
+    :t
+  end
 
   def char_not_equal(args) when is_list(args) do
     codes = Enum.map(args, &char_upcase/1)
     (length(codes) == length(Enum.uniq(codes))) |> lisp_bool()
   end
 
-  def char_not_equal(_c), do: :t
+  def char_not_equal(c) do
+    char_code(c)
+    :t
+  end
+
   def char_not_equal(c1, c2), do: char_not_equal([c1, c2])
 
   def char_lessp([]), do: arity_program_error("char-lessp")
-  def char_lessp([_]), do: :t
+
+  def char_lessp([char]) do
+    char_code(char)
+    :t
+  end
 
   def char_lessp(args) when is_list(args) do
     char_ordered?(args, :lt, :case) |> lisp_bool()
   end
 
-  def char_lessp(_c), do: :t
+  def char_lessp(c) do
+    char_code(c)
+    :t
+  end
+
   def char_lessp(c1, c2), do: char_lessp([c1, c2])
 
   def char_greaterp([]), do: arity_program_error("char-greaterp")
-  def char_greaterp([_]), do: :t
+
+  def char_greaterp([char]) do
+    char_code(char)
+    :t
+  end
 
   def char_greaterp(args) when is_list(args) do
     char_ordered?(args, :gt, :case) |> lisp_bool()
   end
 
-  def char_greaterp(_c), do: :t
+  def char_greaterp(c) do
+    char_code(c)
+    :t
+  end
+
   def char_greaterp(c1, c2), do: char_greaterp([c1, c2])
 
   def char_not_greaterp([]), do: arity_program_error("char-not-greaterp")
 
-  def char_not_greaterp([_]), do: :t
+  def char_not_greaterp([char]) do
+    char_code(char)
+    :t
+  end
 
   def char_not_greaterp(args) when is_list(args) do
     char_ordered?(args, :lte, :case) |> lisp_bool()
   end
 
-  def char_not_greaterp(_c), do: :t
+  def char_not_greaterp(c) do
+    char_code(c)
+    :t
+  end
+
   def char_not_greaterp(c1, c2), do: char_not_greaterp([c1, c2])
 
   def char_not_lessp([]), do: arity_program_error("char-not-lessp")
-  def char_not_lessp([_]), do: :t
+
+  def char_not_lessp([char]) do
+    char_code(char)
+    :t
+  end
 
   def char_not_lessp(args) when is_list(args) do
     char_ordered?(args, :gte, :case) |> lisp_bool()
   end
 
-  def char_not_lessp(_c), do: :t
+  def char_not_lessp(c) do
+    char_code(c)
+    :t
+  end
+
   def char_not_lessp(c1, c2), do: char_not_lessp([c1, c2])
 
   def alpha_char_p(c) do
@@ -8088,21 +8182,17 @@ defmodule ExLisp.Builtins do
 
   def digit_char_p(c, radix \\ 10) do
     code = char_code(c)
-    rad = if is_integer(radix), do: radix, else: 10
+    rad = validate_radix!(radix)
 
-    if rad >= 2 and rad <= 36 do
-      weight =
-        cond do
-          code >= ?0 and code <= ?9 -> code - ?0
-          code >= ?a and code <= ?z -> code - ?a + 10
-          code >= ?A and code <= ?Z -> code - ?A + 10
-          true -> nil
-        end
+    weight =
+      cond do
+        code >= ?0 and code <= ?9 -> code - ?0
+        code >= ?a and code <= ?z -> code - ?a + 10
+        code >= ?A and code <= ?Z -> code - ?A + 10
+        true -> nil
+      end
 
-      if weight != nil and weight < rad, do: weight, else: nil
-    else
-      raise ArgumentError, "Invalid radix: #{inspect(radix)}"
-    end
+    if weight != nil and weight < rad, do: weight, else: nil
   end
 
   def alphanumericp(c) do
@@ -8137,65 +8227,113 @@ defmodule ExLisp.Builtins do
   end
 
   def char_eq([]), do: arity_program_error("char=")
-  def char_eq([_]), do: :t
+
+  def char_eq([char]) do
+    char_code(char)
+    :t
+  end
 
   def char_eq([first | rest]) do
     c1 = char_code(first)
     Enum.all?(rest, fn c -> char_code(c) == c1 end) |> lisp_bool()
   end
 
-  def char_eq(_c), do: :t
+  def char_eq(c) do
+    char_code(c)
+    :t
+  end
+
   def char_eq(c1, c2), do: char_eq([c1, c2])
 
   def char_neq([]), do: arity_program_error("char/=")
-  def char_neq([_]), do: :t
+
+  def char_neq([char]) do
+    char_code(char)
+    :t
+  end
 
   def char_neq(args) when is_list(args) do
     codes = Enum.map(args, &char_code/1)
     (length(codes) == length(Enum.uniq(codes))) |> lisp_bool()
   end
 
-  def char_neq(_c), do: :t
+  def char_neq(c) do
+    char_code(c)
+    :t
+  end
+
   def char_neq(c1, c2), do: char_neq([c1, c2])
 
   def char_lt([]), do: arity_program_error("char<")
-  def char_lt([_]), do: :t
+
+  def char_lt([char]) do
+    char_code(char)
+    :t
+  end
 
   def char_lt(args) when is_list(args) do
     char_ordered?(args, :lt, :code) |> lisp_bool()
   end
 
-  def char_lt(_c), do: :t
+  def char_lt(c) do
+    char_code(c)
+    :t
+  end
+
   def char_lt(c1, c2), do: char_lt([c1, c2])
 
   def char_lte([]), do: arity_program_error("char<=")
-  def char_lte([_]), do: :t
+
+  def char_lte([char]) do
+    char_code(char)
+    :t
+  end
 
   def char_lte(args) when is_list(args) do
     char_ordered?(args, :lte, :code) |> lisp_bool()
   end
 
-  def char_lte(_c), do: :t
+  def char_lte(c) do
+    char_code(c)
+    :t
+  end
+
   def char_lte(c1, c2), do: char_lte([c1, c2])
 
   def char_gt([]), do: arity_program_error("char>")
-  def char_gt([_]), do: :t
+
+  def char_gt([char]) do
+    char_code(char)
+    :t
+  end
 
   def char_gt(args) when is_list(args) do
     char_ordered?(args, :gt, :code) |> lisp_bool()
   end
 
-  def char_gt(_c), do: :t
+  def char_gt(c) do
+    char_code(c)
+    :t
+  end
+
   def char_gt(c1, c2), do: char_gt([c1, c2])
 
   def char_gte([]), do: arity_program_error("char>=")
-  def char_gte([_]), do: :t
+
+  def char_gte([char]) do
+    char_code(char)
+    :t
+  end
 
   def char_gte(args) when is_list(args) do
     char_ordered?(args, :gte, :code) |> lisp_bool()
   end
 
-  def char_gte(_c), do: :t
+  def char_gte(c) do
+    char_code(c)
+    :t
+  end
+
   def char_gte(c1, c2), do: char_gte([c1, c2])
 
   defp char_ordered?([_], _relation, _mode), do: true
@@ -10245,7 +10383,7 @@ defmodule ExLisp.Builtins do
                   {function, _non_terminating} ->
                     stream = ExLisp.Stream.make_string_input_stream(rest |> List.to_string())
                     value = invoke_fn(function, [stream, ExLisp.Character.new(char)])
-                    values(value, 1)
+                    values(value, start + 1 + ExLisp.Stream.file_position(stream))
 
                   nil ->
                     nil
@@ -10298,7 +10436,7 @@ defmodule ExLisp.Builtins do
                     format_control: "Unexpected end of input"
                   )
                 else
-                  values(eof_value, start)
+                  values(eof_value, start + String.length(str))
                 end
 
               :incomplete ->
@@ -11753,8 +11891,14 @@ defmodule ExLisp.Builtins do
     end
   end
 
-  def digit_char(weight, radix) when is_integer(weight) and is_integer(radix) do
-    if weight >= 0 and weight < radix and radix >= 2 and radix <= 36 do
+  def digit_char(weight, radix) do
+    unless is_integer(weight) and weight >= 0 do
+      ExLisp.Condition.error(:type_error, datum: weight, expected_type: [:integer, 0])
+    end
+
+    radix = validate_radix!(radix)
+
+    if weight < radix do
       code =
         cond do
           weight < 10 -> ?0 + weight
@@ -11765,6 +11909,12 @@ defmodule ExLisp.Builtins do
     else
       nil
     end
+  end
+
+  defp validate_radix!(radix) when is_integer(radix) and radix >= 2 and radix <= 36, do: radix
+
+  defp validate_radix!(radix) do
+    ExLisp.Condition.error(:type_error, datum: radix, expected_type: [:integer, 2, 36])
   end
 
   def char_int(char), do: char_code(char)

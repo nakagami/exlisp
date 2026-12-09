@@ -558,6 +558,62 @@ defmodule ExLisp.CommonLispCompatibilityTest do
            """) == List.duplicate(:t, 10)
   end
 
+  test "string character and readtable operations validate types and bounds" do
+    assert ExLisp.eval("""
+           (list
+             (handler-case (string-upcase 65) (type-error () t))
+             (handler-case (string= "abc" "abc" :start1 9) (type-error () t))
+             (handler-case (string-upcase "abc" :end 9) (type-error () t))
+             (handler-case
+               (let ((s (copy-seq "abc"))) (nstring-upcase s :end 9))
+               (type-error () t))
+             (handler-case (char "a" 1) (type-error () t))
+             (handler-case (char 42 0) (type-error () t))
+             (handler-case (char= 42) (type-error () t))
+             (handler-case (digit-char-p #\\a 1) (type-error () t))
+             (handler-case (digit-char 5 1) (type-error () t))
+             (handler-case (get-macro-character 42) (type-error () t))
+             (handler-case
+               (let ((rt (copy-readtable)))
+                 (set-macro-character #\\$ 42 nil rt))
+               (type-error () t)))
+           """) == List.duplicate(:t, 11)
+  end
+
+  test "delete preserves destructive list semantics" do
+    assert ExLisp.eval("""
+           (let ((x (list 1 2 3)))
+             (delete 2 x)
+             x)
+           """) == [1, 3]
+
+    assert ExLisp.eval("""
+           (let ((x (list 1 2 3)))
+             (remove 2 x)
+             x)
+           """) == [1, 2, 3]
+  end
+
+  test "read-from-string reports end position on EOF and reader macro consumption" do
+    assert ExLisp.eval("""
+           (list
+             (multiple-value-list (read-from-string "   " nil :eof))
+             (multiple-value-list (read-from-string "   " nil :eof :start 1 :end 2)))
+           """) == [[:eof, 3], [:eof, 2]]
+
+    assert ExLisp.eval("""
+           (let ((rt (copy-readtable)))
+             (set-macro-character
+               #\\$
+               (lambda (stream char)
+                 (declare (ignore char))
+                 (read stream))
+               nil rt)
+             (let ((*readtable* rt))
+               (multiple-value-list (read-from-string "$abc rest"))))
+           """) == [:abc, 5]
+  end
+
   test "ANSI harness executes tests that carry notes" do
     ExLisp.eval("""
     (progn
