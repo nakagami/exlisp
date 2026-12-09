@@ -368,11 +368,25 @@ defmodule ExLisp.Evaluator do
   # --- Compound form evaluation ---
 
   defp eval_compound(op_node, args, full_form, env) do
-    op = normalize_qualified_op(LispBeam.extract_op_name(op_node))
+    op = cached_operator(op_node) |> normalize_qualified_op()
 
     case direct_global_fun(op, env) do
       {:ok, fun} -> eval_known_call(op, fun, args, env)
       :error -> eval_compound_dispatched(op, op_node, args, full_form, env)
+    end
+  end
+
+  defp cached_operator(op_node) do
+    cache_key = {:"$exlisp_operator$", op_node}
+
+    case Process.get(cache_key, :not_cached) do
+      :not_cached ->
+        op = LispBeam.extract_op_name(op_node)
+        Process.put(cache_key, op)
+        op
+
+      op ->
+        op
     end
   end
 
@@ -1775,19 +1789,20 @@ defmodule ExLisp.Evaluator do
   end
 
   defp direct_global_fun(op, env) do
-    case :persistent_term.get({:exlisp_fun, op}, :__not_found__) do
-      :__not_found__ ->
-        :error
-
-      fun ->
-        if not MapSet.member?(@compound_dispatch_ops, op) and
-             not is_map_key(env, {:fun, op}) and
-             not is_map_key(env, {:macro, op}) and
-             :persistent_term.get({:exlisp_macro, op}, :__not_found__) == :__not_found__ do
-          {:ok, fun}
-        else
+    if MapSet.member?(@compound_dispatch_ops, op) or
+         is_map_key(env, {:fun, op}) or
+         is_map_key(env, {:macro, op}) do
+      :error
+    else
+      case :persistent_term.get({:exlisp_fun, op}, :__not_found__) do
+        :__not_found__ ->
           :error
-        end
+
+        fun ->
+          if :persistent_term.get({:exlisp_macro, op}, :__not_found__) == :__not_found__,
+            do: {:ok, fun},
+            else: :error
+      end
     end
   end
 
@@ -3202,18 +3217,15 @@ defmodule ExLisp.Evaluator do
   defp invoke_setf_setter(setter, _value, primary), do: setter.(primary)
 
   defp symbol_macro_expansion(symbol, env) do
-    cond do
-      Map.has_key?(env, {:symbol_macro, symbol}) ->
-        Map.get(env, {:symbol_macro, symbol})
+    case env do
+      %{{:symbol_macro, ^symbol} => expansion} ->
+        expansion
 
-      Map.has_key?(env, symbol) ->
+      %{^symbol => _binding} ->
         nil
 
-      Env.has_symbol_macro?(symbol) ->
+      _ ->
         Env.get_symbol_macro(symbol)
-
-      true ->
-        nil
     end
   end
 

@@ -7061,17 +7061,7 @@ defmodule LispBeam do
   def extract_symbol_name(nil), do: nil
 
   def extract_symbol_name({:id, _pos, [name]}) when is_binary(name) do
-    if String.contains?(name, ".") and current_package_qualified?(name) do
-      [_package, symbol] = String.split(name, ".", parts: 2)
-      extract_symbol_name(symbol)
-    else
-      if String.starts_with?(name, "|") or String.starts_with?(name, ":|") or
-           String.starts_with?(name, "#:") do
-        String.to_atom(name)
-      else
-        ExLisp.Symbol.downcase_atom(name)
-      end
-    end
+    extract_binary_symbol_name(name)
   end
 
   def extract_symbol_name({:id, _pos, parts}) when is_list(parts) do
@@ -7112,31 +7102,14 @@ defmodule LispBeam do
   def extract_symbol_name(atom) when is_atom(atom) do
     str = Atom.to_string(atom)
 
-    if String.contains?(str, ".") and current_package_qualified?(str) do
-      [_package, name] = String.split(str, ".", parts: 2)
-      extract_symbol_name(name)
-    else
-      if String.starts_with?(str, "|") or String.starts_with?(str, ":|") or
-           String.starts_with?(str, "#:") do
-        atom
-      else
-        ExLisp.Symbol.downcase_atom(str)
-      end
+    case extract_binary_symbol_name(str) do
+      ^atom -> atom
+      result -> result
     end
   end
 
   def extract_symbol_name(name) when is_binary(name) do
-    if String.contains?(name, ".") and current_package_qualified?(name) do
-      [_package, symbol] = String.split(name, ".", parts: 2)
-      extract_symbol_name(symbol)
-    else
-      if String.starts_with?(name, "|") or String.starts_with?(name, ":|") or
-           String.starts_with?(name, "#:") do
-        String.to_atom(name)
-      else
-        ExLisp.Symbol.downcase_atom(name)
-      end
-    end
+    extract_binary_symbol_name(name)
   end
 
   def extract_symbol_name({:list, _pos, [{:id, _, [s]}, inner]}) when s in ["setf", "SETF"] do
@@ -7151,18 +7124,41 @@ defmodule LispBeam do
 
   def extract_symbol_name(other), do: other
 
-  defp current_package_qualified?(qualified) do
-    case String.split(qualified, ".", parts: 2) do
-      [package, _name] ->
-        case ExLisp.Package.find_package(String.upcase(package) |> String.replace("_", "-")) do
-          %ExLisp.Package{name: name} ->
-            name == "COMMON-LISP" or name == ExLisp.Package.current_package()
+  defp extract_binary_symbol_name(name) do
+    case name do
+      <<"|", _::binary>> ->
+        String.to_atom(name)
 
-          nil ->
-            false
-        end
+      <<":|", _::binary>> ->
+        String.to_atom(name)
+
+      <<"#:", _::binary>> ->
+        String.to_atom(name)
 
       _ ->
+        case :binary.match(name, ".") do
+          {index, 1} ->
+            package = :binary.part(name, 0, index)
+            symbol = :binary.part(name, index + 1, byte_size(name) - index - 1)
+
+            if current_package_qualified_binary?(package) do
+              extract_binary_symbol_name(symbol)
+            else
+              ExLisp.Symbol.downcase_atom(name)
+            end
+
+          :nomatch ->
+            ExLisp.Symbol.downcase_atom(name)
+        end
+    end
+  end
+
+  defp current_package_qualified_binary?(package) do
+    case ExLisp.Package.find_package(String.upcase(package) |> String.replace("_", "-")) do
+      %ExLisp.Package{name: name} ->
+        name == "COMMON-LISP" or name == ExLisp.Package.current_package()
+
+      nil ->
         false
     end
   end
