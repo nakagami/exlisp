@@ -327,6 +327,7 @@ defmodule ExLisp.Builtins do
                        :make_thread,
                        :make_semaphore,
                        :wait_on_semaphore,
+                       :try_semaphore,
                        :signal_semaphore,
                        :run_program,
                        :sb_posix_setenv,
@@ -14505,6 +14506,9 @@ defmodule ExLisp.Builtins do
   def thread_p(args), do: ExLisp.SBCLCompat.thread_p(args)
   def current_thread, do: ExLisp.SBCLCompat.current_thread()
   def current_thread(args), do: ExLisp.SBCLCompat.current_thread(args)
+  def main_thread, do: ExLisp.SBCLCompat.main_thread()
+  def main_thread(args), do: ExLisp.SBCLCompat.main_thread(args)
+  def main_thread_p(args), do: ExLisp.SBCLCompat.main_thread_p(args)
   def thread_name(args), do: ExLisp.SBCLCompat.thread_name(args)
   def list_all_threads, do: ExLisp.SBCLCompat.list_all_threads()
   def list_all_threads(args), do: ExLisp.SBCLCompat.list_all_threads(args)
@@ -14519,11 +14523,16 @@ defmodule ExLisp.Builtins do
   def release_mutex(args), do: ExLisp.SBCLCompat.release_mutex(args)
   def mutex_name(args), do: ExLisp.SBCLCompat.mutex_name(args)
   def mutex_value(args), do: ExLisp.SBCLCompat.mutex_value(args)
+  def mutex_owner(args), do: ExLisp.SBCLCompat.mutex_owner(args)
+  def holding_mutex_p(args), do: ExLisp.SBCLCompat.holding_mutex_p(args)
 
   def make_semaphore(args), do: ExLisp.SBCLCompat.make_semaphore(args)
   def make_semaphore, do: ExLisp.SBCLCompat.make_semaphore([])
   def semaphore_p(args), do: ExLisp.SBCLCompat.semaphore_p(args)
+  def semaphore_name(args), do: ExLisp.SBCLCompat.semaphore_name(args)
+  def semaphore_count(args), do: ExLisp.SBCLCompat.semaphore_count(args)
   def wait_on_semaphore(args), do: ExLisp.SBCLCompat.wait_on_semaphore(args)
+  def try_semaphore(args), do: ExLisp.SBCLCompat.try_semaphore(args)
   def signal_semaphore(args), do: ExLisp.SBCLCompat.signal_semaphore(args)
 
   def posix_getenv(args), do: ExLisp.SBCLCompat.posix_getenv(args)
@@ -14532,6 +14541,10 @@ defmodule ExLisp.Builtins do
   def run_program(args), do: ExLisp.SBCLCompat.run_program(args)
   def process_exit_code(args), do: ExLisp.SBCLCompat.process_exit_code(args)
   def process_p(args), do: ExLisp.SBCLCompat.process_p(args)
+  def process_pid(args), do: ExLisp.SBCLCompat.process_pid(args)
+  def process_status(args), do: ExLisp.SBCLCompat.process_status(args)
+  def process_output(args), do: ExLisp.SBCLCompat.process_output(args)
+  def process_error(args), do: ExLisp.SBCLCompat.process_error(args)
   def process_kill(args), do: ExLisp.SBCLCompat.process_kill(args)
   def process_wait(args), do: ExLisp.SBCLCompat.process_wait(args)
   def process_close(args), do: ExLisp.SBCLCompat.process_close(args)
@@ -14541,6 +14554,19 @@ defmodule ExLisp.Builtins do
   def bytes_consed_between_gcs(args), do: ExLisp.SBCLCompat.bytes_consed_between_gcs(args)
   def get_time_of_day, do: ExLisp.SBCLCompat.get_time_of_day()
   def get_time_of_day(args), do: ExLisp.SBCLCompat.get_time_of_day(args)
+  def native_namestring(args), do: ExLisp.SBCLCompat.native_namestring(args)
+  def native_pathname(args), do: ExLisp.SBCLCompat.native_pathname(args)
+  def posix_environ, do: ExLisp.SBCLCompat.posix_environ()
+  def posix_environ(args), do: ExLisp.SBCLCompat.posix_environ(args)
+  def posix_getcwd, do: ExLisp.SBCLCompat.posix_getcwd()
+  def posix_getcwd(args), do: ExLisp.SBCLCompat.posix_getcwd(args)
+  def posix_getpid, do: ExLisp.SBCLCompat.posix_getpid()
+  def posix_getpid(args), do: ExLisp.SBCLCompat.posix_getpid(args)
+  def posix_getuid, do: ExLisp.SBCLCompat.posix_getuid()
+  def posix_getuid(args), do: ExLisp.SBCLCompat.posix_getuid(args)
+  def posix_getgid, do: ExLisp.SBCLCompat.posix_getgid()
+  def posix_getgid(args), do: ExLisp.SBCLCompat.posix_getgid(args)
+  def posix_chdir(args), do: ExLisp.SBCLCompat.posix_chdir(args)
 
   def apropos_list(args) when is_list(args) do
     case args do

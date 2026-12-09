@@ -23,7 +23,17 @@ defmodule ExLisp.SBCLProcess do
   @moduledoc """
   Represents an SB-EXT process instance returned by run-program.
   """
-  defstruct [:pid, :port, :status, :output, :program, :args]
+  defstruct [
+    :pid,
+    :port,
+    :status,
+    :output,
+    :program,
+    :args,
+    :error_path,
+    output_stream?: false,
+    error_stream?: false
+  ]
 end
 
 defmodule ExLisp.SBCLCompat do
@@ -38,6 +48,11 @@ defmodule ExLisp.SBCLCompat do
       :undefined ->
         try do
           :ets.new(@threads_table, [:set, :public, :named_table])
+
+          :ets.insert(
+            @threads_table,
+            {:main, {:running, %ExLisp.Thread{pid: self(), ref: nil, name: "main"}}}
+          )
         rescue
           _ -> :ok
         end
@@ -67,6 +82,8 @@ defmodule ExLisp.SBCLCompat do
           Kernel.spawn(fn ->
             ExLisp.Package.set_current_package(parent_env)
             ExLisp.MutableCons.set_scope(mutable_cons_scope)
+            thread = %ExLisp.Thread{pid: self(), ref: ref, name: name}
+            Process.put(:exlisp_current_sb_thread, thread)
 
             result =
               try do
@@ -196,7 +213,24 @@ defmodule ExLisp.SBCLCompat do
   def thread_p(_), do: nil
 
   def current_thread do
-    %ExLisp.Thread{pid: Kernel.self(), ref: nil, name: "main"}
+    ensure_tables()
+
+    case Process.get(:exlisp_current_sb_thread) do
+      %ExLisp.Thread{} = thread ->
+        thread
+
+      _ ->
+        thread =
+          :ets.tab2list(@threads_table)
+          |> Enum.find_value(fn
+            {_ref, {_status, %ExLisp.Thread{pid: pid} = found}} when pid == self() -> found
+            _ -> nil
+          end) ||
+            %ExLisp.Thread{pid: Kernel.self(), ref: nil, name: "main"}
+
+        Process.put(:exlisp_current_sb_thread, thread)
+        thread
+    end
   end
 
   def current_thread([]), do: current_thread()
@@ -205,6 +239,24 @@ defmodule ExLisp.SBCLCompat do
   def thread_name(pid) when is_pid(pid), do: "process_#{inspect(pid)}"
   def thread_name([t]), do: thread_name(t)
   def thread_name(_), do: nil
+
+  def main_thread do
+    ensure_tables()
+
+    case :ets.lookup(@threads_table, :main) do
+      [{:main, {_status, %ExLisp.Thread{} = thread}}] -> thread
+      _ -> current_thread()
+    end
+  end
+
+  def main_thread([]), do: main_thread()
+
+  def main_thread_p(%ExLisp.Thread{pid: pid}) do
+    ExLisp.Builtins.lisp_bool(pid == main_thread().pid)
+  end
+
+  def main_thread_p([thread]), do: main_thread_p(thread)
+  def main_thread_p(_), do: nil
 
   def list_all_threads do
     ensure_tables()
@@ -367,6 +419,38 @@ defmodule ExLisp.SBCLCompat do
   def mutex_value([m]), do: mutex_value(m)
   def mutex_value(_), do: nil
 
+  def mutex_owner(%ExLisp.Mutex{agent: agent}) do
+    owner = Agent.get(agent, & &1.owner)
+
+    cond do
+      is_nil(owner) ->
+        nil
+
+      owner == Kernel.self() ->
+        current_thread()
+
+      true ->
+        :ets.tab2list(@threads_table)
+        |> Enum.find_value(fn
+          {_ref, {_status, %ExLisp.Thread{pid: ^owner} = thread}} -> thread
+          _ -> nil
+        end) || %ExLisp.Thread{pid: owner, ref: nil, name: "thread"}
+    end
+  end
+
+  def mutex_owner([mutex]), do: mutex_owner(mutex)
+  def mutex_owner(_), do: nil
+
+  def holding_mutex_p(%ExLisp.Mutex{agent: agent}) do
+    caller = Kernel.self()
+
+    Agent.get(agent, fn state -> state.owner == caller end)
+    |> ExLisp.Builtins.lisp_bool()
+  end
+
+  def holding_mutex_p([mutex]), do: holding_mutex_p(mutex)
+  def holding_mutex_p(_), do: nil
+
   # --- SB-THREAD: Semaphores ---
 
   def make_semaphore(args \\ []) do
@@ -383,6 +467,36 @@ defmodule ExLisp.SBCLCompat do
   def semaphore_p(%ExLisp.Semaphore{}), do: :t
   def semaphore_p([%ExLisp.Semaphore{}]), do: :t
   def semaphore_p(_), do: nil
+
+  def semaphore_name(%ExLisp.Semaphore{name: name}), do: name
+  def semaphore_name([semaphore]), do: semaphore_name(semaphore)
+  def semaphore_name(_), do: nil
+
+  def semaphore_count(%ExLisp.Semaphore{agent: agent}), do: Agent.get(agent, & &1)
+  def semaphore_count([semaphore]), do: semaphore_count(semaphore)
+  def semaphore_count(_), do: nil
+
+  def try_semaphore(args) when is_list(args) do
+    case args do
+      [%ExLisp.Semaphore{agent: agent} | rest_opts] ->
+        opts = ExLisp.Builtins.parse_lisp_keywords(rest_opts)
+        count = Keyword.get(opts, :n, 1)
+        count = if is_integer(count) and count > 0, do: count, else: 1
+
+        Agent.get_and_update(agent, fn available ->
+          if available >= count do
+            {count, available - count}
+          else
+            {nil, available}
+          end
+        end)
+
+      _ ->
+        nil
+    end
+  end
+
+  def try_semaphore(%ExLisp.Semaphore{} = semaphore), do: try_semaphore([semaphore])
 
   def wait_on_semaphore(args) when is_list(args) do
     case args do
@@ -516,19 +630,44 @@ defmodule ExLisp.SBCLCompat do
               prog_str
             end
 
+          shell = System.find_executable("sh") || raise "Could not find a POSIX shell"
+          error_stream? = Keyword.get(opts, :error) == :stream
+
+          error_path =
+            if error_stream? do
+              Path.join(
+                System.tmp_dir!(),
+                "exlisp-process-error-#{System.unique_integer([:positive])}"
+              )
+            end
+
           port =
-            Port.open({:spawn_executable, String.to_charlist(executable)}, [
+            Port.open({:spawn_executable, String.to_charlist(shell)}, [
               :binary,
               :exit_status,
-              {:args, Enum.map(args_strs, &String.to_charlist/1)},
+              {:args,
+               Enum.map(
+                 [
+                   "-c",
+                   """
+                   error_file=$1; shift
+                   printf '%s\n' "$$"
+                   if [ -n "$error_file" ]; then
+                     exec "$@" 2>"$error_file"
+                   else
+                     exec "$@"
+                   fi
+                   """,
+                   "exlisp-process",
+                   error_path || "",
+                   executable | args_strs
+                 ],
+                 &String.to_charlist/1
+               )},
               :stderr_to_stdout
             ])
 
-          os_pid =
-            case Port.info(port, :os_pid) do
-              {:os_pid, pid} -> pid
-              _ -> nil
-            end
+          {os_pid, initial_output} = receive_process_handshake(port)
 
           process = %ExLisp.SBCLProcess{
             pid: os_pid,
@@ -536,10 +675,14 @@ defmodule ExLisp.SBCLCompat do
             status: nil,
             output: "",
             program: prog_str,
-            args: args_strs
+            args: args_strs,
+            error_path: error_path,
+            output_stream?: Keyword.get(opts, :output) == :stream,
+            error_stream?: error_stream?
           }
 
-          Process.put({:exlisp_sb_process, port}, %{output: [], status: nil})
+          output = if initial_output == "", do: [], else: [initial_output]
+          Process.put({:exlisp_sb_process, port}, %{output: output, status: nil})
           if wait, do: process_wait(process), else: process
         rescue
           e ->
@@ -570,6 +713,31 @@ defmodule ExLisp.SBCLCompat do
   def process_p(%ExLisp.SBCLProcess{}), do: :t
   def process_p([%ExLisp.SBCLProcess{}]), do: :t
   def process_p(_), do: nil
+
+  def process_pid(%ExLisp.SBCLProcess{pid: pid}), do: pid
+  def process_pid([%ExLisp.SBCLProcess{} = process]), do: process_pid(process)
+  def process_pid(_), do: nil
+
+  def process_status(%ExLisp.SBCLProcess{} = process) do
+    if process_alive_p(process), do: :running, else: process_status_from(process)
+  end
+
+  def process_status([%ExLisp.SBCLProcess{} = process]), do: process_status(process)
+  def process_status(_), do: nil
+
+  def process_output(%ExLisp.SBCLProcess{} = process) do
+    if process.output_stream?, do: process_stream(process, :output)
+  end
+
+  def process_output([%ExLisp.SBCLProcess{} = process]), do: process_output(process)
+  def process_output(_), do: nil
+
+  def process_error(%ExLisp.SBCLProcess{} = process) do
+    if process.error_stream?, do: process_stream(process, :error)
+  end
+
+  def process_error([%ExLisp.SBCLProcess{} = process]), do: process_error(process)
+  def process_error(_), do: nil
 
   def process_alive_p(%ExLisp.SBCLProcess{port: port, status: status}) do
     state = if port, do: process_state(%ExLisp.SBCLProcess{port: port}), else: %{status: status}
@@ -608,8 +776,9 @@ defmodule ExLisp.SBCLCompat do
   def process_wait([%ExLisp.SBCLProcess{} = process]), do: process_wait(process)
   def process_wait(_), do: nil
 
-  def process_close(%ExLisp.SBCLProcess{port: port}) do
+  def process_close(%ExLisp.SBCLProcess{port: port, error_path: error_path}) do
     if port && Port.info(port) != nil, do: Port.close(port)
+    if error_path, do: File.rm(error_path)
     :t
   end
 
@@ -652,6 +821,77 @@ defmodule ExLisp.SBCLCompat do
     collect_process_messages(port, state, timeout)
   end
 
+  defp receive_process_handshake(port, buffer \\ "") do
+    case String.split(buffer, "\n", parts: 2) do
+      [pid_text, output] ->
+        {String.to_integer(pid_text), output}
+
+      [_] ->
+        receive do
+          {^port, {:data, data}} ->
+            receive_process_handshake(port, buffer <> data)
+
+          {^port, {:exit_status, status}} ->
+            raise "Process failed before startup (exit status #{status})"
+        after
+          5_000 ->
+            Port.close(port)
+            raise "Timed out waiting for process startup"
+        end
+    end
+  end
+
+  defp process_status_from(process) do
+    status = process_state(process).status
+
+    cond do
+      status == -15 -> :killed
+      status == -1 -> :error
+      is_integer(status) -> :exited
+      true -> :exited
+    end
+  end
+
+  defp process_stream(process, kind) do
+    process = if process_alive_p(process), do: process_wait(process), else: process
+    key = {:exlisp_sb_process_stream, kind, process.port}
+
+    case Process.get(key) do
+      %ExLisp.Stream{} = stream ->
+        stream
+
+      _ ->
+        output =
+          case kind do
+            :error ->
+              case process.error_path do
+                nil ->
+                  ""
+
+                path ->
+                  case File.read(path) do
+                    {:ok, contents} ->
+                      File.rm(path)
+                      contents
+
+                    {:error, reason} ->
+                      raise "Could not read process stderr: #{inspect(reason)}"
+                  end
+              end
+
+            :output when process.port != nil ->
+              process_state(process).output |> Enum.reverse() |> IO.iodata_to_binary()
+
+            :output ->
+              process.output || ""
+          end
+
+        stream = ExLisp.Stream.make_string_input_stream(output)
+        Process.put(key, stream)
+        stream
+    end
+  end
+
   def sb_ext_gc(_args \\ []) do
     :erlang.garbage_collect()
     nil
@@ -668,4 +908,52 @@ defmodule ExLisp.SBCLCompat do
   end
 
   def get_time_of_day([]), do: get_time_of_day()
+
+  def native_namestring([pathspec]), do: native_namestring(pathspec)
+
+  def native_namestring(pathspec)
+      when is_binary(pathspec) or is_struct(pathspec, ExLisp.Pathname) do
+    pathspec
+    |> ExLisp.Pathname.pathname()
+    |> ExLisp.Pathname.namestring()
+  end
+
+  def native_pathname([pathspec]), do: native_pathname(pathspec)
+
+  def native_pathname(pathspec)
+      when is_binary(pathspec) or is_struct(pathspec, ExLisp.Pathname) do
+    ExLisp.Pathname.pathname(pathspec)
+  end
+
+  def posix_environ, do: System.get_env() |> Enum.map(fn {key, value} -> "#{key}=#{value}" end)
+  def posix_environ([]), do: posix_environ()
+
+  def posix_getcwd, do: File.cwd!()
+  def posix_getcwd([]), do: posix_getcwd()
+
+  def posix_getpid, do: System.pid() |> String.to_integer()
+  def posix_getpid([]), do: posix_getpid()
+
+  def posix_getuid, do: posix_identity("-u")
+  def posix_getuid([]), do: posix_getuid()
+
+  def posix_getgid, do: posix_identity("-g")
+  def posix_getgid([]), do: posix_getgid()
+
+  def posix_chdir([path]), do: posix_chdir(path)
+
+  def posix_chdir(path) do
+    path
+    |> native_namestring()
+    |> File.cd!()
+
+    0
+  end
+
+  defp posix_identity(flag) do
+    case System.cmd("id", [flag]) do
+      {output, 0} -> output |> String.trim() |> String.to_integer()
+      {_, status} -> raise "Could not determine process identity (exit status #{status})"
+    end
+  end
 end

@@ -56,6 +56,20 @@ defmodule ExLisp.SBCLCompatTest do
     test "thread-yield" do
       assert ExLisp.eval("(sb-thread:thread-yield)") == :t
     end
+
+    test "thread identity helpers match mutex ownership" do
+      result =
+        ExLisp.eval("""
+        (let ((mutex (sb-thread:make-mutex :name "owned")))
+          (sb-thread:grab-mutex mutex)
+          (list (sb-thread:main-thread-p (sb-thread:main-thread))
+                (sb-thread:holding-mutex-p mutex)
+                (eq (sb-thread:mutex-owner mutex)
+                    (sb-thread:current-thread))))
+        """)
+
+      assert result == [:t, :t, :t]
+    end
   end
 
   describe "SB-THREAD mutex and with-mutex" do
@@ -99,6 +113,28 @@ defmodule ExLisp.SBCLCompatTest do
         """)
 
       assert result == nil
+
+      assert ExLisp.eval("""
+             (let ((p (sb-ext:run-program "sh" '("-c" "sleep 5")
+                                          :wait nil :search t)))
+               (sb-ext:process-kill p)
+               (sb-ext:process-status p))
+             """) == :killed
+    end
+
+    test "semaphore inspection and non-blocking acquisition" do
+      result =
+        ExLisp.eval("""
+        (let ((sem (sb-thread:make-semaphore :name "items" :count 2)))
+          (list (sb-thread:semaphore-name sem)
+                (sb-thread:semaphore-count sem)
+                (sb-thread:try-semaphore sem)
+                (sb-thread:semaphore-count sem)
+                (sb-thread:try-semaphore sem :n 2)
+                (sb-thread:semaphore-count sem)))
+        """)
+
+      assert result == ["items", 2, 1, 1, nil, 1]
     end
   end
 
@@ -138,6 +174,30 @@ defmodule ExLisp.SBCLCompatTest do
       assert is_list(result)
       assert hd(result) == "exlisp"
     end
+
+    test "SB-EXT exposes native path and environment values" do
+      assert ExLisp.eval("""
+             (list (sb-ext:native-namestring (pathname "tmp/example.lisp"))
+                   (namestring (sb-ext:native-pathname "tmp/example.lisp"))
+                   (some (lambda (entry)
+                           (and (> (length entry) 5)
+                                (string= (subseq entry 0 5) "PATH=")))
+                         (sb-ext:posix-environ)))
+             """) == ["tmp/example.lisp", "tmp/example.lisp", :t]
+    end
+
+    test "SB-POSIX exposes common process identity functions" do
+      cwd = File.cwd!()
+
+      assert ExLisp.eval("""
+             (list (stringp (sb-posix:getcwd))
+                   (integerp (sb-posix:getpid))
+                   (integerp (sb-posix:getuid))
+                   (integerp (sb-posix:getgid)))
+             """) == [:t, :t, :t, :t]
+
+      assert ExLisp.eval("(sb-posix:getcwd)") == cwd
+    end
   end
 
   describe "SB-EXT process execution and system utilities" do
@@ -166,6 +226,46 @@ defmodule ExLisp.SBCLCompatTest do
         """)
 
       assert result == [:t, 0, nil]
+    end
+
+    test "process exposes SBCL-style status and output accessors" do
+      result =
+        ExLisp.eval("""
+        (let ((p (sb-ext:run-program
+                   "sh" '("-c" "printf compat")
+                   :wait t :search t :output :stream :error :stream)))
+          (list (integerp (sb-ext:process-pid p))
+                (sb-ext:process-status p)
+                (streamp (sb-ext:process-output p))
+                (read-line (sb-ext:process-output p) nil :eof)
+                (read-line (sb-ext:process-output p) nil :again)))
+        """)
+
+      assert result == [:t, :exited, :t, "compat", :again]
+
+      assert ExLisp.eval("""
+             (sb-ext:process-output
+               (sb-ext:run-program "sh" '("-c" "printf hidden") :wait t :search t))
+             """) == nil
+    end
+
+    test "process stdout and stderr streams remain separate" do
+      assert ExLisp.eval("""
+             (let ((p (sb-ext:run-program
+                        "sh" '("-c" "printf out; printf err >&2")
+                        :wait t :search t :output :stream :error :stream)))
+               (list (read-line (sb-ext:process-output p) nil :eof)
+                     (read-line (sb-ext:process-error p) nil :eof)))
+             """) == ["out", "err"]
+    end
+
+    test "process output access waits for late asynchronous data" do
+      assert ExLisp.eval("""
+             (let ((p (sb-ext:run-program
+                        "sh" '("-c" "sleep 0.05; printf late")
+                        :wait nil :search t :output :stream)))
+               (read-line (sb-ext:process-output p) nil :eof))
+             """) == "late"
     end
 
     test "sb-ext:process-kill terminates an asynchronous process" do

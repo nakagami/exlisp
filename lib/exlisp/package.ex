@@ -1407,7 +1407,16 @@ defmodule ExLisp.Package do
       "SIGNAL-SEMAPHORE",
       "MUTEX-NAME",
       "MUTEX-VALUE",
-      "MUTEX-OWNER"
+      "MUTEX-OWNER",
+      "HOLDING-MUTEX-P",
+      "SEMAPHORE-NAME",
+      "SEMAPHORE-COUNT",
+      "TRY-SEMAPHORE",
+      "MAIN-THREAD",
+      "MAIN-THREAD-P",
+      "THREAD-P",
+      "MUTEX-P",
+      "SEMAPHORE-P"
     ]
 
     sb_thread_pkg = %ExLisp.Package{
@@ -1530,6 +1539,10 @@ defmodule ExLisp.Package do
       "RUN-PROGRAM",
       "PROCESS-EXIT-CODE",
       "PROCESS-P",
+      "PROCESS-PID",
+      "PROCESS-STATUS",
+      "PROCESS-OUTPUT",
+      "PROCESS-ERROR",
       "PROCESS-ALIVE-P",
       "PROCESS-KILL",
       "PROCESS-WAIT",
@@ -1537,6 +1550,9 @@ defmodule ExLisp.Package do
       "GC",
       "BYTES-CONSED-BETWEEN-GCS",
       "GET-TIME-OF-DAY",
+      "NATIVE-NAMESTRING",
+      "NATIVE-PATHNAME",
+      "POSIX-ENVIRON",
       "*POSIX-ARGV*"
     ]
 
@@ -1549,7 +1565,16 @@ defmodule ExLisp.Package do
       internal_symbols: MapSet.new()
     }
 
-    sb_posix_exports = ["GETENV", "SETENV", "UNSETENV"]
+    sb_posix_exports = [
+      "GETENV",
+      "SETENV",
+      "UNSETENV",
+      "GETCWD",
+      "GETPID",
+      "GETUID",
+      "GETGID",
+      "CHDIR"
+    ]
 
     sb_posix_pkg = %ExLisp.Package{
       name: "SB-POSIX",
