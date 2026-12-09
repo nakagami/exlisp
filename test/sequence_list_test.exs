@@ -2,6 +2,15 @@ defmodule ExLisp.SequenceListTest do
   use ExUnit.Case
 
   describe "List operations" do
+    test "length accepts proper lists and rejects improper lists in one pass" do
+      assert ExLisp.eval("(length '(1 2 3 4))") == 4
+
+      assert ExLisp.eval("""
+             (handler-case (length '(1 2 . 3))
+               (type-error () :type-error))
+             """) == :type_error
+    end
+
     test "copy-alist" do
       assert ExLisp.eval("""
              (let* ((orig '((a . 1) (b . 2)))

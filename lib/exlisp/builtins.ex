@@ -3310,11 +3310,7 @@ defmodule ExLisp.Builtins do
         0
 
       is_list(seq) ->
-        unless proper_list?(seq) do
-          ExLisp.Condition.error(:type_error, datum: seq, expected_type: :sequence)
-        end
-
-        Kernel.length(seq)
+        proper_list_length(seq, 0, seq)
 
       is_binary(seq) ->
         String.length(seq)
@@ -3331,6 +3327,20 @@ defmodule ExLisp.Builtins do
       true ->
         ExLisp.Condition.error(:type_error, datum: seq, expected_type: :sequence)
     end
+  end
+
+  defp proper_list_length([], count, _original), do: count
+
+  defp proper_list_length([_head, :., _tail], _count, original),
+    do: ExLisp.Condition.error(:type_error, datum: original, expected_type: :sequence)
+
+  defp proper_list_length([_ | tail], count, original) when is_list(tail),
+    do: proper_list_length(tail, count + 1, original)
+
+  defp proper_list_length([_ | nil], count, _original), do: count + 1
+
+  defp proper_list_length(_improper, _count, original) do
+    ExLisp.Condition.error(:type_error, datum: original, expected_type: :sequence)
   end
 
   defp test_match?(test_fn, item, candidate) do
