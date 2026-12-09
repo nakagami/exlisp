@@ -5272,8 +5272,10 @@ defmodule ExLisp.Builtins do
       [result_type | seqs] ->
         all_elements =
           seqs
-          |> Enum.reduce([], fn seq, acc -> acc ++ seq_to_list(seq) end)
-          |> fresh_list_cells()
+          |> Enum.reduce([], fn seq, acc ->
+            Enum.reduce(seq_to_list(seq), acc, fn element, reversed -> [element | reversed] end)
+          end)
+          |> Enum.reverse()
 
         coerce_list_to_type(all_elements, result_type)
 
@@ -5286,12 +5288,6 @@ defmodule ExLisp.Builtins do
 
   def concatenate(result_type, seqs) when is_list(seqs) do
     concatenate([result_type | seqs])
-  end
-
-  defp fresh_list_cells(list) do
-    list
-    |> Enum.reverse()
-    |> Enum.reduce([], fn elem, acc -> [elem | acc] end)
   end
 
   def map(args) when is_list(args) do
@@ -7794,16 +7790,14 @@ defmodule ExLisp.Builtins do
   def char(str, idx) when is_integer(idx) and idx >= 0 do
     cond do
       is_binary(str) ->
-        chars = String.to_charlist(str)
-
-        case Enum.at(chars, idx) do
+        case String.at(str, idx) do
           nil ->
             ExLisp.Condition.error(:type_error,
               datum: idx,
-              expected_type: [:integer, 0, length(chars) - 1]
+              expected_type: :valid_sequence_index
             )
 
-          code ->
+          <<code::utf8>> ->
             ExLisp.Character.new(code)
         end
 
@@ -10005,10 +9999,7 @@ defmodule ExLisp.Builtins do
   defp validate_array_subscripts!({:array, dims, tid}, indices) do
     dims = current_array_dimensions(tid, dims)
 
-    unless length(indices) == length(dims) and
-             Enum.all?(indices, &is_integer/1) and
-             Enum.zip(indices, dims)
-             |> Enum.all?(fn {index, dimension} -> index >= 0 and index < dimension end) do
+    unless valid_array_subscripts?(dims, indices) do
       ExLisp.Condition.error(:type_error,
         datum: indices,
         expected_type: :valid_array_index
@@ -10017,6 +10008,14 @@ defmodule ExLisp.Builtins do
 
     :ok
   end
+
+  defp valid_array_subscripts?([], []), do: true
+
+  defp valid_array_subscripts?([dimension | dimensions], [index | indices])
+       when is_integer(index) and index >= 0 and index < dimension,
+       do: valid_array_subscripts?(dimensions, indices)
+
+  defp valid_array_subscripts?(_dimensions, _indices), do: false
 
   defp validate_row_major_index!({:array, dims, tid}, index) do
     dims = current_array_dimensions(tid, dims)

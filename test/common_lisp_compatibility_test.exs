@@ -594,6 +594,16 @@ defmodule ExLisp.CommonLispCompatibilityTest do
            """) == [1, 2, 3]
   end
 
+  test "concatenate remains correct for many heterogeneous sequences" do
+    sequences = List.duplicate([1, 2], 1_000)
+    assert ExLisp.Builtins.concatenate([:list | sequences]) == List.flatten(sequences)
+
+    assert ExLisp.eval("""
+           (concatenate 'string "hé" (make-array 2 :element-type 'character
+                                                   :initial-contents '(#\\! #\\?)))
+           """) == "hé!?"
+  end
+
   test "read-from-string reports end position on EOF and reader macro consumption" do
     assert ExLisp.eval("""
            (list
