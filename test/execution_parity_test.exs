@@ -28,6 +28,19 @@ defmodule ExLisp.ExecutionParityTest do
              [10, 6, 20]
   end
 
+  test "optimized builtin dispatch preserves global and lexical overrides" do
+    assert ExLisp.eval("""
+           (progn
+             (defun length (value) (declare (ignore value)) 99)
+             (length '(1 2)))
+           """) == 99
+
+    assert ExLisp.eval("""
+           (flet ((+ (left right) (* left right)))
+             (+ 6 7))
+           """) == 42
+  end
+
   test "interpreter and compiler preserve multiple values" do
     source = """
     (defun parity-values (x)

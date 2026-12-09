@@ -2002,31 +2002,31 @@ defmodule ExLisp.Evaluator do
       _ ->
         case :persistent_term.get({:exlisp_fun, op}, :__not_found__) do
           :__not_found__ ->
-            case Env.get_fun_or_nil_normalized(op) do
-              nil ->
-                case BuiltinFunction.visible_canonical_name(op) do
-                  {:ok, canonical} ->
-                    Builtins.dispatch_builtin(canonical, args)
+            case BuiltinFunction.visible_canonical_name(op) do
+              {:ok, canonical} ->
+                Builtins.dispatch_builtin(canonical, args)
+
+              :error ->
+                case inherited_builtin_name(op) do
+                  {:ok, inherited} ->
+                    Builtins.dispatch_builtin(inherited, args)
 
                   :error ->
-                    case inherited_builtin_name(op) do
-                      {:ok, inherited} ->
-                        Builtins.dispatch_builtin(inherited, args)
-
-                      :error ->
+                    case Env.get_fun_or_nil_normalized(op) do
+                      nil ->
                         if op == nil do
                           raise RuntimeError, "Invalid function: nil"
                         else
                           Builtins.invoke_fn(op, args)
                         end
-                    end
-                end
 
-              fun ->
-                if Process.get(:exlisp_jit_disabled, false) do
-                  ExLisp.Runtime.invoke_fn(fun, args)
-                else
-                  ExLisp.JIT.invoke_normalized(op, fun, args)
+                      fun ->
+                        if Process.get(:exlisp_jit_disabled, false) do
+                          ExLisp.Runtime.invoke_fn(fun, args)
+                        else
+                          ExLisp.JIT.invoke_normalized(op, fun, args)
+                        end
+                    end
                 end
             end
 

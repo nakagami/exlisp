@@ -448,6 +448,28 @@ defmodule ExLisp.Builtins do
   @doc """
   Dispatches and executes a built-in function.
   """
+  def dispatch_builtin(:+, [a, b]) when is_number(a) and is_number(b), do: a + b
+  def dispatch_builtin(:-, [a, b]) when is_number(a) and is_number(b), do: a - b
+  def dispatch_builtin(:*, [a, b]) when is_number(a) and is_number(b), do: a * b
+
+  def dispatch_builtin(:=, [a, b]) when is_number(a) and is_number(b),
+    do: ExLisp.Builtins.lisp_bool(a == b)
+
+  def dispatch_builtin(:"/=", [a, b]) when is_number(a) and is_number(b),
+    do: ExLisp.Builtins.lisp_bool(a != b)
+
+  def dispatch_builtin(:<, [a, b]) when is_number(a) and is_number(b),
+    do: ExLisp.Builtins.lisp_bool(a < b)
+
+  def dispatch_builtin(:<=, [a, b]) when is_number(a) and is_number(b),
+    do: ExLisp.Builtins.lisp_bool(a <= b)
+
+  def dispatch_builtin(:>, [a, b]) when is_number(a) and is_number(b),
+    do: ExLisp.Builtins.lisp_bool(a > b)
+
+  def dispatch_builtin(:>=, [a, b]) when is_number(a) and is_number(b),
+    do: ExLisp.Builtins.lisp_bool(a >= b)
+
   def dispatch_builtin(name, [a, b]) do
     case name do
       :+ -> add_two(unwrap_mv_primary(a), unwrap_mv_primary(b))
