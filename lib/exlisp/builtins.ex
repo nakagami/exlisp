@@ -100,6 +100,7 @@ defmodule ExLisp.Builtins do
   end
 
   defp list_elt([value | _tail], 0), do: {:ok, value}
+  defp list_elt([], _index), do: :end
   defp list_elt([_value | tail], index) when index > 0, do: list_elt(tail, index - 1)
   defp list_elt(_list, _index), do: :error
 
@@ -3378,9 +3379,25 @@ defmodule ExLisp.Builtins do
   def nth(args) when is_list(args) do
     case args do
       [n, list] when is_integer(n) and n >= 0 ->
-        if is_list(list), do: Enum.at(list, n, nil), else: nil
+        unless list == nil or is_list(list) do
+          ExLisp.Condition.error(:type_error, datum: list, expected_type: :list)
+        end
+
+        case list_elt(list || [], n) do
+          {:ok, value} ->
+            value
+
+          :end ->
+            nil
+
+          :error ->
+            ExLisp.Condition.error(:type_error, datum: list, expected_type: :list)
+        end
 
       [n, _list] when is_integer(n) and n < 0 ->
+        ExLisp.Condition.error(:type_error, datum: n, expected_type: [:integer, 0])
+
+      [n, _list] ->
         ExLisp.Condition.error(:type_error, datum: n, expected_type: [:integer, 0])
 
       _ ->
@@ -3396,6 +3413,10 @@ defmodule ExLisp.Builtins do
   def nthcdr(args) when is_list(args) do
     case args do
       [n, list] when is_integer(n) and n >= 0 ->
+        unless list == nil or is_list(list) do
+          ExLisp.Condition.error(:type_error, datum: list, expected_type: :list)
+        end
+
         if n == 0 do
           list
         else
@@ -3423,7 +3444,13 @@ defmodule ExLisp.Builtins do
     )
   end
 
-  def nthcdr(n, list) when is_integer(n) and n >= 0, do: do_nthcdr(n, list)
+  def nthcdr(n, list) when is_integer(n) and n >= 0 do
+    unless list == nil or is_list(list) do
+      ExLisp.Condition.error(:type_error, datum: list, expected_type: :list)
+    end
+
+    do_nthcdr(n, list)
+  end
 
   def nthcdr(n, _list) when is_integer(n) and n < 0,
     do: ExLisp.Condition.error(:type_error, datum: n, expected_type: [:integer, 0])
@@ -8819,7 +8846,7 @@ defmodule ExLisp.Builtins do
       {:ok, value} ->
         value
 
-      :error ->
+      result when result in [:end, :error] ->
         ExLisp.Condition.error(:type_error,
           datum: index,
           expected_type: [:integer, 0, Kernel.length(list) - 1]

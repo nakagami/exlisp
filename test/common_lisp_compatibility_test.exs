@@ -473,6 +473,91 @@ defmodule ExLisp.CommonLispCompatibilityTest do
     assert result == [:t, :t, :t]
   end
 
+  test "ordinary and mutating forms enforce Common Lisp arity" do
+    ExLisp.eval("""
+    (defun nine-argument-function (a b c d e f g h i)
+      (list a b c d e f g h i))
+    """)
+
+    assert ExLisp.eval("""
+           (list
+             (handler-case (nine-argument-function 1 2 3 4 5 6 7 8)
+               (program-error () t))
+             (handler-case (nine-argument-function 1 2 3 4 5 6 7 8 9 10)
+               (program-error () t))
+             (handler-case (let (x) (setq x 1 2))
+               (program-error () t))
+             (handler-case (let (x) (setf x 1 2))
+               (program-error () t))
+             (handler-case (let (x y) (psetq x 1 y))
+               (program-error () t))
+             (handler-case (let (x 1) (incf x 1 2))
+               (program-error () t))
+             (handler-case (let (x 1) (decf x 1 2))
+               (program-error () t))
+             (handler-case (let (x nil) (push 1 x 2))
+               (program-error () t))
+             (handler-case (let (x nil) (pop x 2))
+               (program-error () t))
+             (handler-case (let (x nil) (remf x :a 2))
+               (program-error () t))
+             (handler-case (let (x nil) (pushnew 1))
+               (program-error () t))
+             (handler-case (let (x 1) (shiftf x))
+               (program-error () t)))
+           """) == List.duplicate(:t, 12)
+  end
+
+  test "list operations require list arguments and apply requires a final list" do
+    assert ExLisp.eval("""
+           (list
+             (handler-case (nth 0 42)
+               (type-error () t))
+             (handler-case (nthcdr 0 42)
+               (type-error () t))
+             (handler-case (nth :zero nil)
+               (type-error () t))
+             (handler-case (nth 2 '(1 . 2))
+               (type-error () t))
+             (handler-case (elt '(1) 1)
+               (type-error () t))
+             (handler-case (apply #'+ 1 2)
+               (type-error () t))
+             (handler-case (apply #'+ '(1 . 2))
+               (type-error () t)))
+           """) == List.duplicate(:t, 7)
+  end
+
+  test "mutating list macros reject non-list places" do
+    assert ExLisp.eval("""
+           (list
+             (handler-case (let ((x 42)) (pop x))
+               (type-error () t))
+             (handler-case (let ((x 42)) (push 1 x))
+               (type-error () t))
+             (handler-case (let ((x 42)) (pushnew 1 x))
+               (type-error () t))
+             (handler-case (let ((x 42)) (remf x :a))
+               (type-error () t)))
+           """) == List.duplicate(:t, 4)
+  end
+
+  test "additional malformed forms signal program errors" do
+    assert ExLisp.eval("""
+           (list
+             (handler-case (unless) (program-error () t))
+             (handler-case (case) (program-error () t))
+             (handler-case (ecase) (program-error () t))
+             (handler-case (typecase) (program-error () t))
+             (handler-case (etypecase) (program-error () t))
+             (handler-case (unwind-protect) (program-error () t))
+             (handler-case (multiple-value-setq ()) (program-error () t))
+             (handler-case (destructuring-bind) (program-error () t))
+             (handler-case (dolist) (program-error () t))
+             (handler-case (dotimes) (program-error () t)))
+           """) == List.duplicate(:t, 10)
+  end
+
   test "ANSI harness executes tests that carry notes" do
     ExLisp.eval("""
     (progn

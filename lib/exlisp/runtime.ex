@@ -133,9 +133,18 @@ defmodule ExLisp.Runtime do
 
           trailing =
             cond do
-              last in [nil, []] -> []
-              is_list(last) -> last
-              true -> [last]
+              last in [nil, []] ->
+                []
+
+              is_list(last) ->
+                unless proper_list?(last) do
+                  ExLisp.Condition.error(:type_error, datum: last, expected_type: :list)
+                end
+
+                last
+
+              true ->
+                ExLisp.Condition.error(:type_error, datum: last, expected_type: :list)
             end
 
           leading ++ trailing
@@ -143,4 +152,8 @@ defmodule ExLisp.Runtime do
 
     invoke_fn(fn_val, flat_args)
   end
+
+  defp proper_list?([]), do: true
+  defp proper_list?([_ | tail]), do: proper_list?(tail)
+  defp proper_list?(_), do: false
 end

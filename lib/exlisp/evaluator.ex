@@ -763,23 +763,31 @@ defmodule ExLisp.Evaluator do
             unless Builtins.truthy?(test_val), do: eval_progn(body, env), else: nil
 
           _ ->
-            nil
+            special_form_program_error(:unless)
         end
 
       op when op in [:cond, :_cl_cond_] ->
         eval_cond(args, env)
 
       op when op in [:case, :_cl_case_] ->
-        eval_case(args, false, env)
+        if args == [],
+          do: special_form_program_error(:case),
+          else: eval_case(args, false, env)
 
       op when op in [:ecase, :_cl_ecase_, :ccase, :_cl_ccase_] ->
-        eval_case(args, true, env)
+        if args == [],
+          do: special_form_program_error(:ecase),
+          else: eval_case(args, true, env)
 
       op when op in [:typecase, :_cl_typecase_] ->
-        eval_typecase(args, false, env)
+        if args == [],
+          do: special_form_program_error(:typecase),
+          else: eval_typecase(args, false, env)
 
       op when op in [:etypecase, :_cl_etypecase_, :ctypecase, :_cl_ctypecase_] ->
-        eval_typecase(args, true, env)
+        if args == [],
+          do: special_form_program_error(:etypecase),
+          else: eval_typecase(args, true, env)
 
       op when op in [:and, :_cl_and_] ->
         eval_and(args, env)
@@ -796,15 +804,19 @@ defmodule ExLisp.Evaluator do
         eval_let_star(args, env)
 
       op when op in [:setq, :_cl_setq_] ->
+        validate_pair_form!(:setq, args)
         eval_setq(args, env)
 
       op when op in [:setf, :_cl_setf_] ->
+        validate_pair_form!(:setf, args)
         eval_setf(args, env)
 
       op when op in [:psetq, :_cl_psetq_] ->
+        validate_pair_form!(:psetq, args)
         eval_psetq(args, env)
 
       op when op in [:psetf, :_cl_psetf_] ->
+        validate_pair_form!(:psetf, args)
         eval_psetf(args, env)
 
       op when op in [:incf, :_cl_incf_] ->
@@ -817,6 +829,7 @@ defmodule ExLisp.Evaluator do
         eval_push(args, env)
 
       op when op in [:pushnew, :_cl_pushnew_] ->
+        validate_pushnew_form!(args)
         eval_pushnew(args, env)
 
       op when op in [:pop, :_cl_pop_] ->
@@ -832,7 +845,9 @@ defmodule ExLisp.Evaluator do
         eval_shiftf(args, env)
 
       op when op in [:destructuring_bind, :"destructuring-bind", :_cl_destructuring_bind_] ->
-        eval_destructuring_bind(args, env)
+        if length(args) >= 2,
+          do: eval_destructuring_bind(args, env),
+          else: special_form_program_error(:"destructuring-bind")
 
       op when op in [:defvar, :_cl_defvar_] ->
         case args do
@@ -1044,9 +1059,11 @@ defmodule ExLisp.Evaluator do
         eval_loop(args, env)
 
       op when op in [:dotimes, :_cl_dotimes_] ->
+        validate_iteration_form!(:dotimes, args)
         eval_dotimes(args, env)
 
       op when op in [:dolist, :_cl_dolist_] ->
+        validate_iteration_form!(:dolist, args)
         eval_dolist(args, env)
 
       op when op in [:do, :_cl_do_] ->
@@ -1222,7 +1239,7 @@ defmodule ExLisp.Evaluator do
 
       op when op in [:multiple_value_setq, :_cl_multiple_value_setq_, :"multiple-value-setq"] ->
         case args do
-          [vars_node, form | _] ->
+          [vars_node, form] ->
             place_nodes =
               case vars_node do
                 {:list, _, nodes} -> nodes
@@ -1252,7 +1269,7 @@ defmodule ExLisp.Evaluator do
             List.first(vals_list)
 
           _ ->
-            nil
+            special_form_program_error(:"multiple-value-setq")
         end
 
       op when op in [:flet, :_cl_flet_] ->
@@ -1362,7 +1379,7 @@ defmodule ExLisp.Evaluator do
             end
 
           _ ->
-            nil
+            special_form_program_error(:"unwind-protect")
         end
 
       op when op in [:locally, :_cl_locally_] ->
@@ -2109,8 +2126,6 @@ defmodule ExLisp.Evaluator do
     end
   end
 
-  defp eval_case([], _is_error, _env), do: nil
-
   defp match_case_clause(key_val, keys_node, body_nodes, env) do
     case keys_node do
       {:list, _, key_list} ->
@@ -2171,8 +2186,6 @@ defmodule ExLisp.Evaluator do
         end
     end
   end
-
-  defp eval_typecase([], _is_error, _env), do: nil
 
   defp match_typecase_clause(key_val, type_spec, body_nodes, env) do
     type_name = LispBeam.extract_symbol_name(type_spec)
@@ -3313,7 +3326,7 @@ defmodule ExLisp.Evaluator do
         setter.(new)
         new
 
-      [place_node, delta_node | _] ->
+      [place_node, delta_node] ->
         {getter, setter} = get_setf_expansion(place_node, env)
         delta = eval(delta_node, env) |> Builtins.unwrap_mv_primary()
         old = getter.() |> Builtins.unwrap_mv_primary()
@@ -3322,7 +3335,7 @@ defmodule ExLisp.Evaluator do
         new
 
       _ ->
-        nil
+        special_form_program_error(:incf)
     end
   end
 
@@ -3335,7 +3348,7 @@ defmodule ExLisp.Evaluator do
         setter.(new)
         new
 
-      [place_node, delta_node | _] ->
+      [place_node, delta_node] ->
         {getter, setter} = get_setf_expansion(place_node, env)
         delta = eval(delta_node, env) |> Builtins.unwrap_mv_primary()
         old = getter.() |> Builtins.unwrap_mv_primary()
@@ -3344,22 +3357,23 @@ defmodule ExLisp.Evaluator do
         new
 
       _ ->
-        nil
+        special_form_program_error(:decf)
     end
   end
 
   defp eval_push(args, env) do
     case args do
-      [item_node, place_node | _] ->
+      [item_node, place_node] ->
         item_val = eval(item_node, env) |> Builtins.unwrap_mv_primary()
         {getter, setter} = get_setf_expansion(place_node, env)
         cur_val = getter.() |> Builtins.unwrap_mv_primary()
+        validate_list_place!(cur_val, :push)
         new_list = [item_val | if(cur_val in [nil, []], do: [], else: cur_val)]
         setter.(new_list)
         new_list
 
       _ ->
-        nil
+        special_form_program_error(:push)
     end
   end
 
@@ -3370,6 +3384,7 @@ defmodule ExLisp.Evaluator do
         {getter, setter} = get_setf_expansion(place_node, env)
         opt_vals = Enum.map(rest_opts, &(eval(&1, env) |> Builtins.unwrap_mv_primary()))
         cur_val = getter.() |> Builtins.unwrap_mv_primary()
+        validate_list_place!(cur_val, :pushnew)
         new_list = Builtins.adjoin([item_val, cur_val | opt_vals])
         setter.(new_list)
         new_list
@@ -3381,9 +3396,10 @@ defmodule ExLisp.Evaluator do
 
   defp eval_pop(args, env) do
     case args do
-      [place_node | _] ->
+      [place_node] ->
         {getter, setter} = get_setf_expansion(place_node, env)
         cur_val = getter.() |> Builtins.unwrap_mv_primary()
+        validate_list_place!(cur_val, :pop)
 
         case cur_val do
           [head | tail] ->
@@ -3396,16 +3412,17 @@ defmodule ExLisp.Evaluator do
         end
 
       _ ->
-        nil
+        special_form_program_error(:pop)
     end
   end
 
   defp eval_remf(args, env) do
     case args do
-      [place_node, ind_node | _] ->
+      [place_node, ind_node] ->
         {getter, setter} = get_setf_expansion(place_node, env)
         ind_val = eval(ind_node, env) |> Builtins.unwrap_mv_primary()
         cur_val = getter.() |> Builtins.unwrap_mv_primary()
+        validate_list_place!(cur_val, :remf)
         [new_plist, removed] = Builtins.rem_plist(cur_val, ind_val)
 
         if removed != nil and removed != false do
@@ -3415,7 +3432,7 @@ defmodule ExLisp.Evaluator do
         removed
 
       _ ->
-        nil
+        special_form_program_error(:remf)
     end
   end
 
@@ -3456,7 +3473,7 @@ defmodule ExLisp.Evaluator do
 
       hd(place_values)
     else
-      nil
+      special_form_program_error(:shiftf)
     end
   end
 
@@ -3500,8 +3517,6 @@ defmodule ExLisp.Evaluator do
     :erlang.put(ref, val)
     eval(let_star, Map.put(env, raw_args_sym, {:box, ref}))
   end
-
-  defp eval_destructuring_bind([], _env), do: nil
 
   # --- Loop constructs ---
 
@@ -5552,6 +5567,13 @@ defmodule ExLisp.Evaluator do
           base_fun = fn passed_args ->
             norm_args = normalize_raw_args(passed_args)
 
+            if length(norm_args) != length(param_names) do
+              ExLisp.Condition.error(
+                :program_error,
+                "Invalid argument count for #{name || :lambda}: expected #{length(param_names)}, got #{length(norm_args)}"
+              )
+            end
+
             padded =
               norm_args ++ List.duplicate(nil, max(0, length(param_names) - length(norm_args)))
 
@@ -5693,6 +5715,33 @@ defmodule ExLisp.Evaluator do
   defp validate_bindings_form!(_name, [{:list, _, _bindings} | _]), do: :ok
 
   defp validate_bindings_form!(name, _args), do: special_form_program_error(name)
+
+  defp validate_pair_form!(name, args) do
+    if rem(length(args), 2) != 0, do: special_form_program_error(name)
+  end
+
+  defp validate_pushnew_form!([_item, _place | options]) do
+    if rem(length(options), 2) != 0, do: special_form_program_error(:pushnew)
+  end
+
+  defp validate_pushnew_form!(_args), do: special_form_program_error(:pushnew)
+
+  defp validate_iteration_form!(_name, [{:list, _, [_var, _count]}, _body | _]), do: :ok
+  defp validate_iteration_form!(_name, [{:list, _, [_var, _count, _result]}, _body | _]), do: :ok
+  defp validate_iteration_form!(_name, [{:list, _, [_var, _count]}]), do: :ok
+  defp validate_iteration_form!(_name, [{:list, _, [_var, _count, _result]}]), do: :ok
+  defp validate_iteration_form!(name, _args), do: special_form_program_error(name)
+
+  defp validate_list_place!(nil, _name), do: :ok
+  defp validate_list_place!(value, _name) when is_list(value), do: :ok
+
+  defp validate_list_place!(value, name) do
+    ExLisp.Condition.error(:type_error,
+      datum: value,
+      expected_type: :list,
+      format_control: "#{String.upcase(to_string(name))} requires a list-valued place"
+    )
+  end
 
   defp special_form_program_error(name) do
     ExLisp.Condition.error(:program_error, "Malformed #{String.upcase(to_string(name))} form")
