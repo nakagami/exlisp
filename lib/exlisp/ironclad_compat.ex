@@ -97,9 +97,17 @@ defmodule ExLisp.IroncladCompat do
   end
 
   def integer_to_octets([integer | opts]) do
+    unless is_integer(integer) and integer >= 0 do
+      ExLisp.Condition.error(:type_error, datum: integer, expected_type: [:integer, 0])
+    end
+
     options = ExLisp.Builtins.parse_lisp_keywords(opts)
-    bits = Keyword.get(options, :n_bits) || :erlang.bit_size(integer)
-    endian = (Keyword.get(options, :big_endian, :t) in [nil, false] && :little) || :big
+    bits = Keyword.get(options, :n_bits) || max(Integer.digits(integer, 2) |> length(), 8)
+
+    endian =
+      (Keyword.get(options, :big_endian_p, Keyword.get(options, :big_endian, :t)) in [nil, false] &&
+         :little) || :big
+
     integer = Bitwise.band(integer, Bitwise.bsl(1, bits) - 1)
     size = div(bits + 7, 8)
     integer |> encode_integer(endian) |> pad_binary(size, endian) |> make_bytes()
@@ -111,7 +119,10 @@ defmodule ExLisp.IroncladCompat do
     start = Keyword.get(options, :start, 0) || 0
     finish = Keyword.get(options, :end, length(values)) || length(values)
     bits = Keyword.get(options, :n_bits, (finish - start) * 8)
-    endian = (Keyword.get(options, :big_endian, :t) in [nil, false] && :little) || :big
+
+    endian =
+      (Keyword.get(options, :big_endian_p, Keyword.get(options, :big_endian, :t)) in [nil, false] &&
+         :little) || :big
 
     values
     |> Enum.slice(start, finish - start)
@@ -149,7 +160,7 @@ defmodule ExLisp.IroncladCompat do
       Keyword.get_lazy(options, :salt, fn -> :crypto.strong_rand_bytes(16) end) |> to_binary()
 
     iterations = Keyword.get(options, :iterations, 1_000)
-    key_length = digest_length([algorithm])
+    key_length = Keyword.get(options, :key_length, digest_length([algorithm]))
 
     hash =
       :crypto.pbkdf2_hmac(

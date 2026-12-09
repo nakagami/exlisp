@@ -431,6 +431,14 @@ defmodule QuicklispTest do
              (ironclad:integer-to-octets 65535 :n-bits 32))
            """) == 65_535
 
+    assert ExLisp.eval("(coerce (ironclad:integer-to-octets 256) 'list)") == [1, 0]
+
+    assert ExLisp.eval("""
+           (coerce
+             (ironclad:integer-to-octets 256 :n-bits 16 :big-endian-p nil)
+             'list)
+           """) == [0, 1]
+
     assert ExLisp.eval("""
            (let ((values
                    (multiple-value-list
@@ -439,6 +447,15 @@ defmodule QuicklispTest do
                                                     :iterations 1))))
              (list (length (first values)) (length (second values))))
            """) == [32, 4]
+
+    assert ExLisp.eval("""
+           (length
+             (ironclad:pbkdf2-hash-password "password"
+                                            :salt "salt"
+                                            :iterations 1
+                                            :key-length 16
+                                            :digest :sha256))
+           """) == 16
 
     assert ExLisp.eval("(ql:quickload :ningle)") != nil
     assert ExLisp.eval("(ql:quickload :clack)") != nil
