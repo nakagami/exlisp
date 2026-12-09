@@ -465,17 +465,20 @@ defmodule ExLisp.Quicklisp do
   end
 
   defp find_asd_file(install_path, asd_filename, sys_name) do
+    normalized_file = String.trim_trailing(to_string(asd_filename), ".asd")
+
     candidates = [
-      Path.join(install_path, "#{asd_filename}.asd"),
-      Path.join(install_path, asd_filename),
+      Path.join(install_path, "#{normalized_file}.asd"),
+      Path.join(install_path, normalized_file),
+      Path.join([install_path, normalized_file, "#{Path.basename(normalized_file)}.asd"]),
       Path.join(install_path, "#{sys_name}.asd")
     ]
 
-    Enum.find(candidates, &File.exists?/1) ||
-      case Path.wildcard(Path.join(install_path, "*.asd")) do
-        [first | _] -> first
-        [] -> nil
-      end
+    Enum.find(candidates, &File.regular?/1) ||
+      Path.wildcard(Path.join([install_path, "**", "#{Path.basename(normalized_file)}.asd"]))
+      |> Enum.find(&File.regular?/1) ||
+      Path.wildcard(Path.join([install_path, "**", "#{sys_name}.asd"]))
+      |> Enum.find(&File.regular?/1)
   end
 
   # --- dist metadata management ---

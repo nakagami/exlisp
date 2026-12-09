@@ -165,6 +165,24 @@ defmodule QuicklispTest do
     assert ExLisp.ASDF.get_load_order(serial_system) == ["first.lisp", "second.lisp"]
   end
 
+  test "ASDF resolves duplicate component basenames at the nearest scope first" do
+    system = %{
+      components: [
+        {:file, "package", []},
+        {:module, "base", [{:file, "utils", []}], ["package"]},
+        {:module, "later", [{:file, "package", []}, {:file, "consumer", ["package"]}], ["base"]}
+      ],
+      serial: false
+    }
+
+    assert ExLisp.ASDF.get_load_order(system) == [
+             "package.lisp",
+             "base/utils.lisp",
+             "later/package.lisp",
+             "later/consumer.lisp"
+           ]
+  end
+
   test "ASDF detects component dependency cycles" do
     system = %{
       components: [{:file, "a", ["b"]}, {:file, "b", ["a"]}],

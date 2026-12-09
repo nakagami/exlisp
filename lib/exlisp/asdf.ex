@@ -698,9 +698,12 @@ defmodule ExLisp.ASDF do
             exact_candidates =
               Enum.filter(local_candidates, &(Path.basename(&1) == normalize_component_name(dep)))
 
+            root_candidates = Enum.filter(candidates, &(Path.dirname(&1) == "."))
+
             cond do
               exact_candidates != [] -> exact_candidates
               local_candidates != [] -> local_candidates
+              root_candidates != [] -> root_candidates
               true -> candidates
             end
           end)
