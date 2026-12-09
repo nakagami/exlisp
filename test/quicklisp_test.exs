@@ -443,4 +443,78 @@ defmodule QuicklispTest do
     assert ExLisp.eval("(ql:quickload :ningle)") != nil
     assert ExLisp.eval("(ql:quickload :clack)") != nil
   end
+
+  test "flexi-streams exposes readable and writable in-memory binary streams" do
+    assert [%ExLisp.Symbol{}] = ExLisp.eval("(ql:quickload :flexi-streams)")
+
+    assert ExLisp.eval("""
+           (let ((stream (flexi-streams:make-in-memory-input-stream #(1 2 3))))
+             (list (streamp stream)
+                   (input-stream-p stream)
+                   (stream-element-type stream)
+                   (read-byte stream)
+                   (file-position stream)
+                   (read-byte stream nil :eof)
+                   (read-byte stream nil :eof)
+                   (read-byte stream nil :eof)
+                   (file-position stream 1)
+                   (read-byte stream)))
+           """) == [:t, :t, [:unsigned_byte, 8], 1, 1, 2, 3, :eof, :t, 2]
+
+    assert ExLisp.eval("""
+           (let ((stream (flexi-streams:make-in-memory-output-stream)))
+             (write-byte 10 stream)
+             (write-byte 20 stream)
+             (flexi-streams:get-output-stream-sequence stream))
+           """)
+           |> ExLisp.Builtins.seq_to_list() == [10, 20]
+  end
+
+  test "trivial-gray-streams dispatches read operations for custom CLOS streams" do
+    assert ExLisp.eval("(ql:quickload :trivial-gray-streams)") != nil
+
+    assert ExLisp.eval("""
+           (progn
+             (defclass compatibility-gray-input
+                 (trivial-gray-streams:fundamental-character-input-stream)
+               ((characters :initarg :characters
+                            :accessor compatibility-gray-characters)))
+             (defmethod trivial-gray-streams:stream-read-char
+                 ((stream compatibility-gray-input))
+               (let ((characters (compatibility-gray-characters stream)))
+                 (if characters
+                     (prog1 (car characters)
+                       (setf (compatibility-gray-characters stream) (cdr characters)))
+                     :eof)))
+             (let ((stream (make-instance 'compatibility-gray-input
+                                          :characters '(#\\a #\\b))))
+               (list (streamp stream)
+                     (input-stream-p stream)
+                     (char= (read-char stream) #\\a)
+                     (char= (read-char stream) #\\b)
+                     (read-char stream nil :done))))
+           """) == [:t, :t, :t, :t, :done]
+  end
+
+  test "trivial-gray-streams dispatches binary output operations" do
+    ExLisp.eval("(ql:quickload :trivial-gray-streams)")
+
+    assert ExLisp.eval("""
+           (progn
+             (defclass compatibility-gray-output
+                 (trivial-gray-streams:fundamental-binary-output-stream)
+               ((octets :initform nil
+                        :accessor compatibility-gray-octets)))
+             (defmethod trivial-gray-streams:stream-write-byte
+                 ((stream compatibility-gray-output) byte)
+               (push byte (compatibility-gray-octets stream))
+               byte)
+             (let ((stream (make-instance 'compatibility-gray-output)))
+               (list (output-stream-p stream)
+                     (open-stream-p stream)
+                     (stream-element-type stream)
+                     (length (write-sequence #(1 2 3) stream))
+                     (reverse (compatibility-gray-octets stream)))))
+           """) == [:t, :t, [:unsigned_byte, 8], 3, [1, 2, 3]]
+  end
 end

@@ -29,6 +29,8 @@ defmodule ExLisp.Stream do
             :file
             | :string_input
             | :string_output
+            | :memory_input
+            | :memory_output
             | :broadcast
             | :concatenated
             | :two_way
@@ -46,6 +48,7 @@ defmodule ExLisp.Stream do
   # --- Stream Predicates ---
 
   def streamp(%__MODULE__{}), do: :t
+  def streamp({:instance, _class, _tid} = instance), do: gray_stream_p(instance)
   def streamp(pid) when is_pid(pid), do: :t
   def streamp(:standard_io), do: :t
   def streamp([%__MODULE__{}]), do: :t
@@ -58,6 +61,10 @@ defmodule ExLisp.Stream do
 
   def open_stream_p(%__MODULE__{id: id, open: open}) do
     ExLisp.Builtins.lisp_bool(Process.get({:exlisp_stream_open, id}, open))
+  end
+
+  def open_stream_p({:instance, _class, _tid} = instance) do
+    ExLisp.CLOS.apply_generic(:open_stream_p, [instance])
   end
 
   def open_stream_p(pid) when is_pid(pid), do: ExLisp.Builtins.lisp_bool(Process.alive?(pid))
@@ -74,6 +81,7 @@ defmodule ExLisp.Stream do
 
   def input_stream_p(%__MODULE__{mode: mode, open: true}) when mode in [:input, :io], do: :t
   def input_stream_p(%__MODULE__{}), do: nil
+  def input_stream_p({:instance, _class, _tid} = instance), do: gray_input_stream_p(instance)
 
   def input_stream_p(pid) when is_pid(pid), do: :t
   def input_stream_p(:standard_io), do: :t
@@ -89,6 +97,7 @@ defmodule ExLisp.Stream do
 
   def output_stream_p(%__MODULE__{mode: mode, open: true}) when mode in [:output, :io], do: :t
   def output_stream_p(%__MODULE__{}), do: nil
+  def output_stream_p({:instance, _class, _tid} = instance), do: gray_output_stream_p(instance)
 
   def output_stream_p(pid) when is_pid(pid), do: :t
   def output_stream_p(:standard_io), do: :t
@@ -123,6 +132,11 @@ defmodule ExLisp.Stream do
   end
 
   def stream_element_type(%__MODULE__{element_type: etype}), do: etype
+
+  def stream_element_type({:instance, _class, _tid} = instance) do
+    ExLisp.CLOS.apply_generic(:stream_element_type, [instance])
+  end
+
   def stream_element_type(:standard_io), do: :character
   def stream_element_type([s]), do: stream_element_type(s)
 
@@ -244,6 +258,52 @@ defmodule ExLisp.Stream do
       element_type: etype,
       open: true
     }
+  end
+
+  @doc false
+  def make_memory_input_stream(sequence, element_type \\ [:unsigned_byte, 8]) do
+    bytes = memory_sequence_bytes(sequence)
+    id = System.unique_integer([:positive, :monotonic])
+    Process.put({:exlisp_memory_stream_data, id}, bytes)
+    Process.put({:exlisp_memory_stream_position, id}, 0)
+
+    %__MODULE__{
+      id: id,
+      type: :memory_input,
+      mode: :input,
+      element_type: element_type,
+      open: true
+    }
+  end
+
+  @doc false
+  def make_memory_output_stream(element_type \\ [:unsigned_byte, 8]) do
+    id = System.unique_integer([:positive, :monotonic])
+    Process.put({:exlisp_memory_stream_data, id}, <<>>)
+
+    %__MODULE__{
+      id: id,
+      type: :memory_output,
+      mode: :output,
+      element_type: element_type,
+      open: true
+    }
+  end
+
+  @doc false
+  def memory_stream_bytes(%__MODULE__{id: id, type: type})
+      when type in [:memory_input, :memory_output] do
+    Process.get({:exlisp_memory_stream_data, id}, <<>>)
+  end
+
+  defp memory_sequence_bytes(sequence) do
+    sequence
+    |> ExLisp.Builtins.seq_to_list()
+    |> Enum.map(fn
+      byte when is_integer(byte) and byte in 0..255 -> byte
+      other -> ExLisp.Condition.error(:type_error, datum: other, expected_type: :octet)
+    end)
+    |> :erlang.list_to_binary()
   end
 
   def get_output_stream_string(%__MODULE__{device: pid, element_type: element_type})
@@ -773,6 +833,33 @@ defmodule ExLisp.Stream do
     start + String.length(string) - remaining - length(unread)
   end
 
+  def file_position(%__MODULE__{id: id, type: type}, nil)
+      when type in [:memory_input, :memory_output] do
+    Process.get(
+      {:exlisp_memory_stream_position, id},
+      if(type == :memory_input, do: 0, else: byte_size(memory_stream_data(id)))
+    )
+  end
+
+  def file_position(%__MODULE__{id: id, type: :memory_input}, position)
+      when position in [:start, :end] or is_integer(position) do
+    size = byte_size(memory_stream_data(id))
+
+    target =
+      case position do
+        :start -> 0
+        :end -> size
+        integer -> integer
+      end
+
+    if target in 0..size do
+      Process.put({:exlisp_memory_stream_position, id}, target)
+      :t
+    else
+      nil
+    end
+  end
+
   def file_position(%__MODULE__{}, nil), do: 0
   def file_position(%__MODULE__{}, _pos_spec), do: nil
 
@@ -792,6 +879,16 @@ defmodule ExLisp.Stream do
 
     raw_res =
       case s do
+        %__MODULE__{type: type}
+        when type in [:memory_input, :memory_output] ->
+          ExLisp.Condition.error(:type_error, datum: s, expected_type: :character_stream)
+
+        {:instance, _class, _tid} ->
+          case ExLisp.CLOS.apply_generic(:stream_read_char, [s]) do
+            :eof -> handle_eof(eof_error_p, eof_value, s)
+            value -> value
+          end
+
         %__MODULE__{type: :concatenated, extra: %{streams: []}} ->
           handle_eof(eof_error_p, eof_value, s)
 
@@ -930,6 +1027,12 @@ defmodule ExLisp.Stream do
       %__MODULE__{type: :string_input} ->
         read_char(s, eof_error_p, eof_value, recursive_p)
 
+      {:instance, _class, _tid} ->
+        case ExLisp.CLOS.apply_generic(:stream_read_char_no_hang, [s]) do
+          :eof -> handle_eof(eof_error_p, eof_value, s)
+          value -> value
+        end
+
       %__MODULE__{type: :file, device: pid} when is_pid(pid) ->
         if immediately_available?(s),
           do: read_char(s, eof_error_p, eof_value, recursive_p),
@@ -959,6 +1062,12 @@ defmodule ExLisp.Stream do
       do: ExLisp.Condition.error(:type_error, datum: s, expected_type: :binary_stream)
 
     case s do
+      {:instance, _class, _tid} ->
+        case ExLisp.CLOS.apply_generic(:stream_read_byte, [s]) do
+          :eof -> handle_eof(eof_error_p, eof_value, s)
+          value -> value
+        end
+
       %__MODULE__{type: :concatenated, extra: %{streams: []}} ->
         handle_eof(eof_error_p, eof_value)
 
@@ -982,6 +1091,17 @@ defmodule ExLisp.Stream do
 
           other ->
             other
+        end
+
+      %__MODULE__{id: id, type: :memory_input} ->
+        position = Process.get({:exlisp_memory_stream_position, id}, 0)
+        data = memory_stream_data(id)
+
+        if position < byte_size(data) do
+          Process.put({:exlisp_memory_stream_position, id}, position + 1)
+          :binary.at(data, position)
+        else
+          handle_eof(eof_error_p, eof_value, s)
         end
 
       %__MODULE__{device: pid} when is_pid(pid) ->
@@ -1069,9 +1189,15 @@ defmodule ExLisp.Stream do
       end
 
     code = ExLisp.Builtins.char_code(char)
-    key = {:exlisp_stream_unread, stream_id(s)}
-    existing = Process.get(key, [])
-    Process.put(key, [code | existing])
+
+    if match?({:instance, _, _}, s) do
+      ExLisp.CLOS.apply_generic(:stream_unread_char, [s, char])
+    else
+      key = {:exlisp_stream_unread, stream_id(s)}
+      existing = Process.get(key, [])
+      Process.put(key, [code | existing])
+    end
+
     nil
   end
 
@@ -1351,9 +1477,13 @@ defmodule ExLisp.Stream do
     char = unwrap_mv(char)
     s = resolve_output_stream(stream)
     code = ExLisp.Builtins.char_code(char)
-    char_str = <<code::utf8>>
 
-    do_write_string(s, char_str)
+    if match?({:instance, _, _}, s) do
+      ExLisp.CLOS.apply_generic(:stream_write_char, [s, char])
+    else
+      do_write_string(s, <<code::utf8>>)
+    end
+
     char
   end
 
@@ -1373,8 +1503,15 @@ defmodule ExLisp.Stream do
       raise ArgumentError, "BYTE does not fit stream element type"
     end
 
-    encoded = :binary.encode_unsigned(byte)
-    do_write_binary(s, :binary.copy(<<0>>, width - byte_size(encoded)) <> encoded)
+    case s do
+      {:instance, _class, _tid} ->
+        ExLisp.CLOS.apply_generic(:stream_write_byte, [s, byte])
+
+      _ ->
+        encoded = :binary.encode_unsigned(byte)
+        do_write_binary(s, :binary.copy(<<0>>, width - byte_size(encoded)) <> encoded)
+    end
+
     increment_file_element_count(s)
     byte
   end
@@ -1389,10 +1526,29 @@ defmodule ExLisp.Stream do
   defp binary_input_stream?(%__MODULE__{} = stream),
     do: binary_element_type?(stream_element_type(stream))
 
+  defp binary_input_stream?({:instance, _class, _tid} = stream),
+    do: binary_element_type?(stream_element_type(stream))
+
   defp binary_input_stream?(_), do: false
 
   defp binary_output_stream?(%__MODULE__{type: :string_output}), do: true
   defp binary_output_stream?(stream), do: binary_input_stream?(stream)
+
+  defp gray_stream_p(instance) do
+    ExLisp.Builtins.lisp_bool(
+      gray_input_stream_p(instance) == :t or gray_output_stream_p(instance) == :t
+    )
+  end
+
+  defp gray_input_stream_p({:instance, class, _tid}),
+    do:
+      ExLisp.CLOS.subclassp(class, :fundamental_input_stream)
+      |> ExLisp.Builtins.lisp_bool()
+
+  defp gray_output_stream_p({:instance, class, _tid}),
+    do:
+      ExLisp.CLOS.subclassp(class, :fundamental_output_stream)
+      |> ExLisp.Builtins.lisp_bool()
 
   defp resolve_file_element_type(path) do
     case :ets.whereis(:exlisp_file_element_types) do
@@ -1801,6 +1957,9 @@ defmodule ExLisp.Stream do
     end
 
     case s do
+      {:instance, _class, _tid} ->
+        ExLisp.CLOS.apply_generic(:stream_write_string, [s, str, 0, String.length(str)])
+
       %__MODULE__{type: :broadcast, extra: %{streams: streams}} ->
         Enum.each(streams, fn child -> do_write_string(child, str) end)
 
@@ -1826,6 +1985,12 @@ defmodule ExLisp.Stream do
       %__MODULE__{type: :two_way, extra: %{output: output}} ->
         do_write_binary(output, bytes)
 
+      %__MODULE__{id: id, type: :memory_output} ->
+        Process.put(
+          {:exlisp_memory_stream_data, id},
+          Process.get({:exlisp_memory_stream_data, id}, <<>>) <> bytes
+        )
+
       %__MODULE__{device: pid} when is_pid(pid) ->
         IO.binwrite(pid, bytes)
 
@@ -1836,6 +2001,8 @@ defmodule ExLisp.Stream do
         IO.binwrite(bytes)
     end
   end
+
+  defp memory_stream_data(id), do: Process.get({:exlisp_memory_stream_data, id}, <<>>)
 
   defp flush_output(%__MODULE__{type: :broadcast, extra: %{streams: streams}}, synchronous) do
     Enum.each(streams, &flush_output(&1, synchronous))
