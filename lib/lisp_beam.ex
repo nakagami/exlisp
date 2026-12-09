@@ -3306,12 +3306,22 @@ defmodule LispBeam do
   def compile_and([single], local_env), do: compile_expr(single, local_env)
 
   def compile_and([first | rest], local_env) do
-    {:case, 1,
-     {:call, 1, {:remote, 1, {:atom, 1, ExLisp.Builtins}, {:atom, 1, :truthy?}},
-      [compile_expr(first, local_env)]},
+    temp_var = :"V_and_#{unique_id()}"
+
+    {:block, 1,
      [
-       {:clause, 1, [{:atom, 1, false}], [], [{:atom, 1, nil}]},
-       {:clause, 1, [{:atom, 1, true}], [], [compile_and(rest, local_env)]}
+       {:match, 1, {:var, 1, temp_var}, compile_expr(first, local_env)},
+       {:case, 1,
+        {:call, 1, {:remote, 1, {:atom, 1, ExLisp.Builtins}, {:atom, 1, :truthy?}},
+         [{:var, 1, temp_var}]},
+        [
+          {:clause, 1, [{:atom, 1, false}], [],
+           [
+             {:call, 1, {:remote, 1, {:atom, 1, ExLisp.Builtins}, {:atom, 1, :unwrap_mv_primary}},
+              [{:var, 1, temp_var}]}
+           ]},
+          {:clause, 1, [{:atom, 1, true}], [], [compile_and(rest, local_env)]}
+        ]}
      ]}
   end
 

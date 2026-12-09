@@ -72,8 +72,8 @@ defmodule CommonLispTest do
       assert ExLisp.eval("(prog1 1 2 3)") == 1
       assert ExLisp.eval("(prog2 1 2 3)") == 2
 
-      assert ExLisp.eval("(multiple-value-list (prog1 (values 1 2) 3))") == [1, 2]
-      assert ExLisp.eval("(multiple-value-list (prog2 0 (values 1 2) 3))") == [1, 2]
+      assert ExLisp.eval("(multiple-value-list (prog1 (values 1 2) 3))") == [1]
+      assert ExLisp.eval("(multiple-value-list (prog2 0 (values 1 2) 3))") == [1]
     end
 
     test "and, or" do
@@ -84,12 +84,12 @@ defmodule CommonLispTest do
       assert ExLisp.eval("(or)") == nil
       assert ExLisp.eval("(or nil 2 3)") == 2
       assert ExLisp.eval("(or nil nil)") == nil
-      assert ExLisp.eval("(multiple-value-list (and (values nil 2) 3))") == [nil, 2]
-      assert ExLisp.eval("(multiple-value-list (or (values 1 2) 3))") == [1, 2]
+      assert ExLisp.eval("(multiple-value-list (and (values nil 2) 3))") == [nil]
+      assert ExLisp.eval("(multiple-value-list (or (values 1 2) 3))") == [1]
     end
 
-    test "cond preserves multiple values from a bodyless true clause" do
-      assert ExLisp.eval("(multiple-value-list (cond ((values t 9))))") == [:t, 9]
+    test "cond keeps the primary value from a bodyless true clause" do
+      assert ExLisp.eval("(multiple-value-list (cond ((values t 9))))") == [:t]
     end
 
     test "load-time-value preserves multiple values" do

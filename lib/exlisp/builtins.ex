@@ -3130,7 +3130,7 @@ defmodule ExLisp.Builtins do
             is_list(list) ->
               cond do
                 acc in [nil, []] ->
-                  list
+                  fresh_list_cells(list)
 
                 is_list(acc) ->
                   list ++ acc
@@ -3154,6 +3154,12 @@ defmodule ExLisp.Builtins do
     do: ExLisp.Condition.error(:type_error, datum: other, expected_type: :list)
 
   def append(a, b), do: append([a, b])
+
+  defp fresh_list_cells(list) do
+    list
+    |> Enum.reverse()
+    |> Enum.reduce([], fn elem, acc -> [elem | acc] end)
+  end
 
   def nconc([]), do: nil
   def nconc([single]), do: single
@@ -3185,8 +3191,9 @@ defmodule ExLisp.Builtins do
 
   defp nconc_replacements(norm_lists) do
     [last | rev_leading] = Enum.reverse(norm_lists)
+    suffix = if is_nil(last), do: [], else: last
 
-    Enum.reduce(rev_leading, {last, []}, fn list, {suffix, replacements} ->
+    Enum.reduce(rev_leading, {suffix, []}, fn list, {suffix, replacements} ->
       if list in [nil, []] do
         {suffix, replacements}
       else
@@ -7996,9 +8003,6 @@ defmodule ExLisp.Builtins do
 
   def character(ch) do
     cond do
-      is_integer(ch) and ch >= 0 and ch <= 0x10FFFF ->
-        ExLisp.Character.new(ch)
-
       is_binary(ch) ->
         case String.to_charlist(ch) do
           [c] -> ExLisp.Character.new(c)

@@ -528,18 +528,32 @@ defmodule ExLisp.CommonLispCompatibilityTest do
            """) == List.duplicate(:t, 7)
   end
 
-  test "mutating list macros reject non-list places" do
+  test "mutating list macros validate their place types" do
     assert ExLisp.eval("""
            (list
              (handler-case (let ((x 42)) (pop x))
                (type-error () t))
-             (handler-case (let ((x 42)) (push 1 x))
-               (type-error () t))
+             (let ((x 42)) (push 1 x))
              (handler-case (let ((x 42)) (pushnew 1 x))
                (type-error () t))
              (handler-case (let ((x 42)) (remf x :a))
                (type-error () t)))
-           """) == List.duplicate(:t, 4)
+           """) == [:t, [1 | 42], :t, :t]
+  end
+
+  test "list combinators preserve proper-list and identity semantics" do
+    assert ExLisp.eval("""
+           (let ((x (list 1 2)))
+             (list (eq (append x nil) x)
+                   (apply #'list
+                          (reduce #'nconc
+                                  (list (list 3) nil (list 4) nil)))))
+           """) == [nil, [3, 4]]
+
+    assert ExLisp.eval("""
+           (handler-case (character 1)
+             (type-error () t))
+           """) == :t
   end
 
   test "additional malformed forms signal program errors" do

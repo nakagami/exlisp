@@ -154,6 +154,7 @@ defmodule ExLisp.Runtime do
   end
 
   defp proper_list?([]), do: true
+  defp proper_list?([_ | nil]), do: true
   defp proper_list?([_ | tail]), do: proper_list?(tail)
   defp proper_list?(_), do: false
 end

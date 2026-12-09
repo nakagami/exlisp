@@ -702,7 +702,7 @@ defmodule ExLisp.Evaluator do
       op when op in [:prog1, :_cl_prog1_] ->
         case args do
           [first | rest] ->
-            res = eval(first, env)
+            res = eval(first, env) |> Builtins.unwrap_mv_primary()
             eval_progn(rest, env)
             res
 
@@ -714,7 +714,7 @@ defmodule ExLisp.Evaluator do
         case args do
           [first, second | rest] ->
             eval(first, env)
-            res = eval(second, env)
+            res = eval(second, env) |> Builtins.unwrap_mv_primary()
             eval_progn(rest, env)
             res
 
@@ -2085,7 +2085,7 @@ defmodule ExLisp.Evaluator do
 
     if Builtins.truthy?(test_val) do
       if body_nodes == [] do
-        test_res
+        test_val
       else
         eval_progn(body_nodes, env)
       end
@@ -2210,7 +2210,7 @@ defmodule ExLisp.Evaluator do
     if Builtins.truthy?(val) do
       eval_and(rest, env)
     else
-      res
+      val
     end
   end
 
@@ -2222,7 +2222,7 @@ defmodule ExLisp.Evaluator do
     val = Builtins.unwrap_mv_primary(res)
 
     if Builtins.truthy?(val) do
-      res
+      val
     else
       eval_or(rest, env)
     end
@@ -3367,7 +3367,6 @@ defmodule ExLisp.Evaluator do
         item_val = eval(item_node, env) |> Builtins.unwrap_mv_primary()
         {getter, setter} = get_setf_expansion(place_node, env)
         cur_val = getter.() |> Builtins.unwrap_mv_primary()
-        validate_list_place!(cur_val, :push)
         new_list = [item_val | if(cur_val in [nil, []], do: [], else: cur_val)]
         setter.(new_list)
         new_list
